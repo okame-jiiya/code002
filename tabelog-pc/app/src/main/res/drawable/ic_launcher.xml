@@ -1,0 +1,17 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- オレンジの丸に白い王冠（ランキング）のアイコン -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="48dp"
+    android:height="48dp"
+    android:viewportWidth="48"
+    android:viewportHeight="48">
+    <path
+        android:fillColor="#E8641B"
+        android:pathData="M24,2A22,22 0,1 1,24 46A22,22 0,1 1,24 2Z" />
+    <path
+        android:fillColor="#FFFFFF"
+        android:pathData="M11,17L18,23L24,13L30,23L37,17L34,33L14,33Z" />
+    <path
+        android:fillColor="#FFFFFF"
+        android:pathData="M14,35L34,35L34,38L14,38Z" />
+</vector>

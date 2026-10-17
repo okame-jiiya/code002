@@ -1,0 +1,19 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">食べログPC</string>
+    <string name="back">戻る</string>
+    <string name="forward">進む</string>
+    <string name="home">ホーム</string>
+    <string name="ranking">ランキング順</string>
+    <string name="text_size">文字</string>
+    <string name="more">その他</string>
+    <string name="menu_reload">再読み込み</string>
+    <string name="menu_open_browser">ブラウザで開く</string>
+    <string name="menu_share">このページを共有</string>
+    <string name="menu_copy">URLをコピー</string>
+    <string name="text_size_toast">文字の大きさ %1$d%%</string>
+    <string name="ranking_not_list">お店の一覧ページ（地図・検索結果）で使えます</string>
+    <string name="no_url">共有された内容にURLが見つかりませんでした</string>
+    <string name="copied">URLをコピーしました</string>
+    <string name="load_error">読み込めませんでした。通信状態を確認して「再読み込み」してください</string>
+</resources>
