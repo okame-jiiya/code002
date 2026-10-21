@@ -82,10 +82,12 @@ fun WrongListScreen(state: UiState, vm: AppViewModel, modifier: Modifier = Modif
                         "誤答 ${s.wrongs}回 / 解答 ${s.attempts}回　最終 ${formatDate(s.lastAt)}（${if (s.lastCorrect == true) "正解" else "不正解"}）",
                         style = MaterialTheme.typography.bodySmall,
                     )
-                    val chosenWrong = s.history.filter { !it.correct }.map { choiceLabel(it.chosen) }.distinct()
-                    if (chosenWrong.isNotEmpty()) {
-                        Text("選んでしまった肢: ${chosenWrong.joinToString("・")}（正答 ${choiceLabel(q.answer)}）", style = MaterialTheme.typography.bodySmall, color = QuizColors.wrong())
+                    // 肢の番号は出題ごとに並べ替わるので、選んだ肢の文で示す
+                    val chosenWrong = s.history.filter { !it.correct }.map { it.chosen }.distinct().mapNotNull { q.choices.getOrNull(it) }
+                    chosenWrong.forEach {
+                        Text("選んでしまった肢: $it", maxLines = 2, style = MaterialTheme.typography.bodySmall, color = QuizColors.wrong())
                     }
+                    Text("正答: " + q.choices[q.answer], maxLines = 2, style = MaterialTheme.typography.bodySmall, color = QuizColors.correct())
                     Row {
                         TextButton(onClick = { vm.start(QuizMode.Single(q.id)) }) { Text("解き直す") }
                         if (s.inReview) TextButton(onClick = { vm.removeFromReview(q.id) }) { Text("リストから外す") }

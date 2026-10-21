@@ -41,6 +41,8 @@ data class Question(
     /** 問題の出どころ（収録問題なら「条文・判例をもとに作成」、取り込んだ問題なら取込ファイルの記載） */
     val origin: String,
     val imported: Boolean,
+    /** true なら肢を並べ替えずに出す（「ア・イ」の組合せ問題など、順番に意味がある問題用） */
+    val fixedOrder: Boolean = false,
 )
 
 /**
@@ -52,6 +54,7 @@ data class Question(
  *   "revision": { "kind": "法改正", "law": "...", "effective": "2020-04-01", "summary": "...", "beforeAnswer": 3 } } ] }
  * ```
  * answer は 1始まりの肢番号で書く（本試験の「1〜5」に合わせる）。
+ * 出題時は肢の順番を毎回並べ替える。並べ替えたくない問題は "fixedOrder": true を付ける。
  */
 object QuestionParser {
     class Result(val questions: List<Question>, val errors: List<String>)
@@ -109,6 +112,7 @@ object QuestionParser {
                 revision = revision,
                 origin = o.optString("origin").ifBlank { defaultOrigin },
                 imported = imported,
+                fixedOrder = o.optBoolean("fixedOrder", false),
             )
         }
         return Result(out, errors)
@@ -129,6 +133,7 @@ object QuestionParser {
                     if (q.choiceNotes.isNotEmpty()) put("choiceNotes", JSONArray(q.choiceNotes))
                     put("sources", JSONArray(q.sources))
                     put("origin", q.origin)
+                    if (q.fixedOrder) put("fixedOrder", true)
                     q.revision?.let { r ->
                         put("revision", JSONObject().apply {
                             put("kind", r.kind)

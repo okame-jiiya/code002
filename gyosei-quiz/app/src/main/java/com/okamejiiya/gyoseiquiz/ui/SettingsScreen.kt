@@ -127,7 +127,7 @@ fun SettingsScreen(state: UiState, vm: AppViewModel, modifier: Modifier = Modifi
         if (state.importedCount > 0) {
             OutlinedButton(onClick = { confirmClear = true }, modifier = Modifier.fillMaxWidth()) { Text("取り込んだ問題を削除") }
         }
-        Text("ファイルの書き方（answer と beforeAnswer は 1〜5 の肢番号、revision は省略可）", style = MaterialTheme.typography.bodySmall)
+        Text("ファイルの書き方（answer と beforeAnswer は 1〜5 の肢番号、revision は省略可）。肢は出題のたびに並べ替えて表示し、解説中の「肢N」も表示上の番号に置き換えます。組合せ問題など順番を変えたくない問題には \"fixedOrder\": true を付けてください。", style = MaterialTheme.typography.bodySmall)
         Card(Modifier.fillMaxWidth()) {
             Text(SAMPLE, fontFamily = FontFamily.Monospace, style = MaterialTheme.typography.bodySmall, modifier = Modifier.padding(12.dp))
         }

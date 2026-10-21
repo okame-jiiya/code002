@@ -5,6 +5,7 @@ import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import com.okamejiiya.gyoseiquiz.data.Storage
 import com.okamejiiya.gyoseiquiz.domain.Attempt
+import com.okamejiiya.gyoseiquiz.domain.ChoiceOrder
 import com.okamejiiya.gyoseiquiz.domain.Question
 import com.okamejiiya.gyoseiquiz.domain.QuestionParser
 import com.okamejiiya.gyoseiquiz.domain.QuestionStat
@@ -27,6 +28,8 @@ data class Session(
     val index: Int = 0,
     /** 問題 id → 選んだ肢 */
     val answers: Map<String, Int> = emptyMap(),
+    /** 問題 id → 今回の肢の並び順（解答・正答は元の肢番号のまま扱う） */
+    val orders: Map<String, ChoiceOrder> = emptyMap(),
     val finished: Boolean = false,
 )
 
@@ -78,10 +81,17 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         }
     }
 
+    private fun newSession(mode: QuizMode, ids: List<String>): Session? {
+        if (ids.isEmpty()) return null
+        val byId = _state.value.byId
+        val orders = ids.mapNotNull { id -> byId[id]?.let { id to ChoiceOrder.forQuestion(it, kotlin.random.Random.Default) } }.toMap()
+        return Session(mode, ids, orders = orders)
+    }
+
     fun start(mode: QuizMode) {
         val s = _state.value
         val ids = QuizBuilder.build(mode, s.questions, s.stats, kotlin.random.Random.Default)
-        _state.update { it.copy(session = if (ids.isEmpty()) null else Session(mode, ids)) }
+        _state.update { it.copy(session = newSession(mode, ids)) }
     }
 
     /** 今回のセットで間違えた問題だけをもう一度 */
@@ -90,7 +100,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         val session = s.session ?: return
         val wrong = session.ids.filter { id -> session.answers[id]?.let { it != s.byId[id]?.answer } == true }
         if (wrong.isEmpty()) return
-        _state.update { it.copy(session = Session(QuizMode.Review, wrong)) }
+        _state.update { it.copy(session = newSession(QuizMode.Review, wrong)) }
     }
 
     fun answer(choice: Int) {
