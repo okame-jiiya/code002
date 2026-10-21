@@ -12,6 +12,7 @@ import com.okamejiiya.gyoseiquiz.domain.QuestionStat
 import com.okamejiiya.gyoseiquiz.domain.QuizBuilder
 import com.okamejiiya.gyoseiquiz.domain.QuizMode
 import com.okamejiiya.gyoseiquiz.domain.Subjects
+import com.okamejiiya.gyoseiquiz.domain.TrueFalse
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -34,13 +35,20 @@ data class Session(
 )
 
 data class UiState(
+    /** 5肢択一の問題 */
     val questions: List<Question> = emptyList(),
+    /** 5肢の各肢から作った○×問題 */
+    val trueFalse: List<Question> = emptyList(),
     val stats: Map<String, QuestionStat> = emptyMap(),
     val importedCount: Int = 0,
     val session: Session? = null,
 ) {
-    val byId: Map<String, Question> by lazy { questions.associateBy { it.id } }
-    val reviewCount: Int get() = questions.count { stats[it.id]?.inReview == true }
+    /** 5肢と○×の両方 */
+    val all: List<Question> by lazy { questions + trueFalse }
+    val byId: Map<String, Question> by lazy { all.associateBy { it.id } }
+    fun withQuestions(qs: List<Question>) = copy(questions = qs, trueFalse = TrueFalse.derive(qs))
+
+    val reviewCount: Int get() = all.count { stats[it.id]?.inReview == true }
 }
 
 class AppViewModel(app: Application) : AndroidViewModel(app) {
@@ -71,7 +79,8 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
 
     private fun initialState(): UiState {
         val imp = imported()
-        return UiState(questions = merge(imp), stats = storage.loadStats(), importedCount = imp.size)
+        val qs = merge(imp)
+        return UiState(questions = qs, trueFalse = TrueFalse.derive(qs), stats = storage.loadStats(), importedCount = imp.size)
     }
 
     private fun saveStats() {
@@ -90,7 +99,13 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
 
     fun start(mode: QuizMode) {
         val s = _state.value
-        val ids = QuizBuilder.build(mode, s.questions, s.stats, kotlin.random.Random.Default)
+        // 復習・ブックマーク・解き直しは5肢と○×の両方から、それ以外は出題形式ごとの問題から選ぶ
+        val pool = when (mode) {
+            is QuizMode.TrueFalseRandom -> s.trueFalse
+            QuizMode.Review, QuizMode.Bookmarks, is QuizMode.Single -> s.all
+            else -> s.questions
+        }
+        val ids = QuizBuilder.build(mode, pool, s.stats, kotlin.random.Random.Default)
         _state.update { it.copy(session = newSession(mode, ids)) }
     }
 
@@ -164,13 +179,13 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         val old = imported().filterNot { q -> result.questions.any { it.id == q.id } }
         val all = old + result.questions
         storage.saveImported(QuestionParser.encode(all))
-        _state.update { it.copy(questions = merge(all), importedCount = all.size, session = null) }
+        _state.update { it.withQuestions(merge(all)).copy(importedCount = all.size, session = null) }
         val skipped = if (result.errors.isEmpty()) "" else "\n読み飛ばした問題 ${result.errors.size}件:\n" + result.errors.take(5).joinToString("\n")
         return "${result.questions.size}問を取り込みました。$skipped"
     }
 
     fun clearImported() {
         storage.saveImported(null)
-        _state.update { it.copy(questions = merge(emptyList()), importedCount = 0, session = null) }
+        _state.update { it.withQuestions(merge(emptyList())).copy(importedCount = 0, session = null) }
     }
 }

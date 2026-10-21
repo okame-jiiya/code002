@@ -27,6 +27,7 @@ import com.okamejiiya.gyoseiquiz.AppViewModel
 import com.okamejiiya.gyoseiquiz.UiState
 import com.okamejiiya.gyoseiquiz.domain.QuestionStat
 import com.okamejiiya.gyoseiquiz.domain.QuizMode
+import com.okamejiiya.gyoseiquiz.domain.TrueFalse
 
 /** 一度でも間違えた問題の一覧。復習中のものだけに絞り込める */
 @OptIn(ExperimentalLayoutApi::class)
@@ -34,7 +35,7 @@ import com.okamejiiya.gyoseiquiz.domain.QuizMode
 fun WrongListScreen(state: UiState, vm: AppViewModel, modifier: Modifier = Modifier) {
     var onlyReview by rememberSaveable { mutableStateOf(true) }
     var subject by rememberSaveable { mutableStateOf<String?>(null) }
-    val all = state.questions.mapNotNull { q -> state.stats[q.id]?.takeIf { it.wrongs > 0 }?.let { q to it } }
+    val all = state.all.mapNotNull { q -> state.stats[q.id]?.takeIf { it.wrongs > 0 }?.let { q to it } }
     val list = all
         .filter { (_, s) -> !onlyReview || s.inReview }
         .filter { (q, _) -> subject == null || q.subject == subject }
@@ -74,10 +75,11 @@ fun WrongListScreen(state: UiState, vm: AppViewModel, modifier: Modifier = Modif
             Card(Modifier.fillMaxWidth()) {
                 Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
                     Row {
-                        Text("${q.subject}・${q.topic}", style = MaterialTheme.typography.labelMedium, modifier = Modifier.weight(1f))
+                        val kind = if (TrueFalse.isTrueFalseId(q.id)) "○×" else "5肢"
+                        Text("$kind・${q.subject}・${q.topic}", style = MaterialTheme.typography.labelMedium, modifier = Modifier.weight(1f))
                         if (s.inReview) Tag("復習待ち", QuizColors.wrong(), androidx.compose.ui.graphics.Color.White) else Tag("克服")
                     }
-                    Text(q.stem, maxLines = 3, style = MaterialTheme.typography.bodyMedium)
+                    Text(listText(q), maxLines = 4, style = MaterialTheme.typography.bodyMedium)
                     Text(
                         "誤答 ${s.wrongs}回 / 解答 ${s.attempts}回　最終 ${formatDate(s.lastAt)}（${if (s.lastCorrect == true) "正解" else "不正解"}）",
                         style = MaterialTheme.typography.bodySmall,

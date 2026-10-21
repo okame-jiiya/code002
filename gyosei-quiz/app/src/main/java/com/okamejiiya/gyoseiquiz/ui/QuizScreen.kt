@@ -34,6 +34,7 @@ import com.okamejiiya.gyoseiquiz.UiState
 import com.okamejiiya.gyoseiquiz.domain.ChoiceOrder
 import com.okamejiiya.gyoseiquiz.domain.Question
 import com.okamejiiya.gyoseiquiz.domain.QuestionStat
+import com.okamejiiya.gyoseiquiz.domain.TrueFalse
 
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
@@ -128,7 +129,9 @@ private fun ChoiceCard(position: Int, index: Int, q: Question, order: ChoiceOrde
 @Composable
 private fun Explanation(q: Question, order: ChoiceOrder, chosen: Int) {
     val correct = chosen == q.answer
-    fun label(original: Int) = choiceLabel(order.displayOf(original))
+    // ○×問題は「○」「×」で、5肢問題は表示している肢番号で示す
+    fun label(original: Int) =
+        if (TrueFalse.isTrueFalseId(q.id)) q.choices[original].take(1) else choiceLabel(order.displayOf(original))
     Card(
         colors = CardDefaults.cardColors(
             containerColor = (if (correct) QuizColors.correct() else QuizColors.wrong()).copy(alpha = 0.12f),
@@ -188,7 +191,7 @@ fun ResultScreen(state: UiState, session: Session, vm: AppViewModel, modifier: M
                 Card(Modifier.fillMaxWidth()) {
                     Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
                         Text("${q.subject}・${q.topic}", style = MaterialTheme.typography.labelMedium)
-                        Text(q.stem, maxLines = 3, style = MaterialTheme.typography.bodyMedium)
+                        Text(listText(q), maxLines = 4, style = MaterialTheme.typography.bodyMedium)
                         // 肢の番号は出題ごとに変わるので、正答の文そのものを出す
                         Text("正答: " + q.choices[q.answer], maxLines = 2, style = MaterialTheme.typography.bodySmall, color = QuizColors.correct())
                         a?.let { Text("あなたの解答: " + q.choices[it], maxLines = 2, style = MaterialTheme.typography.bodySmall, color = QuizColors.wrong()) }

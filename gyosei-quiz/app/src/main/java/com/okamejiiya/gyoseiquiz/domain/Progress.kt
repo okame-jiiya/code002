@@ -49,6 +49,11 @@ sealed interface QuizMode {
         override val title get() = (subject ?: "全科目") + " ランダム${count}問"
     }
 
+    /** 5肢の各肢を1問ずつ○×で答える一問一答 */
+    data class TrueFalseRandom(val count: Int, val subject: String? = null) : QuizMode {
+        override val title get() = "○×一問一答 " + (subject ?: "全科目") + " ${count}問"
+    }
+
     data class Subject(val subject: String, val unansweredFirst: Boolean = true) : QuizMode {
         override val title get() = "$subject（順番に）"
     }
@@ -72,16 +77,20 @@ sealed interface QuizMode {
 }
 
 object QuizBuilder {
+    /** 未回答 → 復習中 → その他 の順に優先して count 問を選ぶ */
+    private fun pick(questions: List<Question>, subject: String?, count: Int, stats: Map<String, QuestionStat>, random: kotlin.random.Random) =
+        questions
+            .filter { subject == null || it.subject == subject }
+            .shuffled(random)
+            .sortedBy { val s = stats[it.id] ?: QuestionStat(); if (s.attempts == 0) 0 else if (s.inReview) 1 else 2 }
+            .take(count)
+            .shuffled(random)
+
     fun build(mode: QuizMode, questions: List<Question>, stats: Map<String, QuestionStat>, random: kotlin.random.Random): List<String> {
         fun stat(q: Question) = stats[q.id] ?: QuestionStat()
         return when (mode) {
-            is QuizMode.Random -> questions
-                .filter { mode.subject == null || it.subject == mode.subject }
-                .shuffled(random)
-                // 未回答 → 復習中 → その他 の順に優先して選ぶ
-                .sortedBy { val s = stat(it); if (s.attempts == 0) 0 else if (s.inReview) 1 else 2 }
-                .take(mode.count)
-                .shuffled(random)
+            is QuizMode.Random -> pick(questions, mode.subject, mode.count, stats, random)
+            is QuizMode.TrueFalseRandom -> pick(questions, mode.subject, mode.count, stats, random)
             is QuizMode.Subject -> questions
                 .filter { it.subject == mode.subject }
                 .let { list -> if (mode.unansweredFirst) list.sortedBy { if (stat(it).attempts == 0) 0 else 1 } else list }

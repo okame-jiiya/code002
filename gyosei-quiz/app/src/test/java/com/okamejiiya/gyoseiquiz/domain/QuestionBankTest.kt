@@ -52,6 +52,21 @@ class QuestionBankTest {
     }
 
     @Test
+    fun everyChoiceBecomesATrueFalseQuestion() {
+        val qs = load()
+        val tf = TrueFalse.derive(qs)
+        assertEquals(qs.sumOf { it.choices.size }, tf.size)
+        assertEquals(tf.size, tf.map { it.id }.toSet().size)
+        // 5肢の正答の肢は、「妥当でないもの」を選ぶ問題では×、それ以外では○になる
+        for (q in qs) {
+            val item = tf.single { it.id == q.id + "/" + (q.answer + 1) }
+            assertEquals(q.id, if ("妥当でないもの" in q.stem) 1 else 0, item.answer)
+            assertTrue("${q.id}: 前置き ${item.stem.take(40)}", item.stem.contains("次の記述は、") && item.stem.contains("正しいか（妥当か）。"))
+        }
+        tf.mapNotNull { it.revision }.forEach { assertTrue("○×の改正説明に肢番号が残っています: ${it.summary}", !Regex("肢[1-9]").containsMatchIn(it.summary)) }
+    }
+
+    @Test
     fun revisionsAreConsistent() {
         val qs = load()
         assertTrue("法改正・判例変更の問題が少なすぎます", qs.count { it.revision != null } >= 20)

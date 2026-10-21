@@ -15,6 +15,8 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
+import com.okamejiiya.gyoseiquiz.domain.Question
+import com.okamejiiya.gyoseiquiz.domain.TrueFalse
 import java.time.Instant
 import java.time.ZoneId
 import java.time.format.DateTimeFormatter
@@ -68,3 +70,7 @@ fun percent(rate: Double?): String = rate?.let { "${Math.round(it * 100)}%" } ?:
 
 /** 肢番号（本試験の表記に合わせて 1〜5） */
 fun choiceLabel(index: Int): String = "${index + 1}"
+
+/** 一覧に出す問題文。○×問題は前置き（「次の記述は…」）を省いて記述そのものを出す */
+fun listText(q: Question): String =
+    if (TrueFalse.isTrueFalseId(q.id)) q.stem.substringAfter("\n\n") else q.stem

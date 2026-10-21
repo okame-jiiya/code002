@@ -38,19 +38,29 @@ import java.time.LocalDate
 @Composable
 fun HomeScreen(state: UiState, vm: AppViewModel, onOpen: (Screen) -> Unit, modifier: Modifier = Modifier) {
     val summaries = remember(state.questions, state.stats) { Summaries.bySubject(state.questions, state.stats) }
+    val tfSummaries = remember(state.trueFalse, state.stats) {
+        Summaries.bySubject(state.trueFalse, state.stats).associateBy { it.subject }
+    }
     var picked by remember { mutableStateOf<SubjectSummary?>(null) }
     val revisionCount = state.questions.count { it.revision != null }
-    val bookmarkCount = state.questions.count { state.stats[it.id]?.bookmarked == true }
+    val bookmarkCount = state.all.count { state.stats[it.id]?.bookmarked == true }
 
     picked?.let { s ->
         AlertDialog(
             onDismissRequest = { picked = null },
             title = { Text(s.subject) },
-            text = { Text("全${s.total}問（解いた問題 ${s.answered}問・復習待ち ${s.inReview}問）") },
+            text = {
+                val tf = tfSummaries[s.subject]
+                Text(
+                    "5肢択一 全${s.total}問（解いた問題 ${s.answered}問・復習待ち ${s.inReview}問）" +
+                        (tf?.let { "\n○×一問一答 全${it.total}問（解いた問題 ${it.answered}問・復習待ち ${it.inReview}問）" } ?: ""),
+                )
+            },
             confirmButton = {
                 Column(horizontalAlignment = Alignment.End) {
-                    TextButton(onClick = { picked = null; vm.start(QuizMode.Random(10, s.subject)) }) { Text("ランダムに10問") }
-                    TextButton(onClick = { picked = null; vm.start(QuizMode.Subject(s.subject)) }) { Text("全問（未回答から）") }
+                    TextButton(onClick = { picked = null; vm.start(QuizMode.Random(10, s.subject)) }) { Text("5肢択一をランダムに10問") }
+                    TextButton(onClick = { picked = null; vm.start(QuizMode.Subject(s.subject)) }) { Text("5肢択一を全問（未回答から）") }
+                    TextButton(onClick = { picked = null; vm.start(QuizMode.TrueFalseRandom(20, s.subject)) }) { Text("○×一問一答を20問") }
                 }
             },
             dismissButton = { TextButton(onClick = { picked = null }) { Text("閉じる") } },
@@ -66,7 +76,10 @@ fun HomeScreen(state: UiState, vm: AppViewModel, onOpen: (Screen) -> Unit, modif
         item {
             Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 Button(onClick = { vm.start(QuizMode.Random(10)) }, modifier = Modifier.fillMaxWidth()) {
-                    Text("全科目からランダムに10問")
+                    Text("5肢択一 全科目からランダムに10問")
+                }
+                Button(onClick = { vm.start(QuizMode.TrueFalseRandom(20)) }, modifier = Modifier.fillMaxWidth()) {
+                    Text("○×一問一答 全科目から20問（${state.trueFalse.size}問収録）")
                 }
                 FilledTonalButton(
                     onClick = { vm.start(QuizMode.Review) },
@@ -88,7 +101,7 @@ fun HomeScreen(state: UiState, vm: AppViewModel, onOpen: (Screen) -> Unit, modif
             }
         }
         item { Text("科目別", style = MaterialTheme.typography.titleMedium) }
-        items(summaries, key = { it.subject }) { s -> SubjectRow(s) { picked = s } }
+        items(summaries, key = { it.subject }) { s -> SubjectRow(s, tfSummaries[s.subject]) { picked = s } }
         item {
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 OutlinedButton(onClick = { onOpen(Screen.WrongList) }, modifier = Modifier.weight(1f)) { Text("誤答の記録") }
@@ -117,13 +130,14 @@ private fun OverviewCard(state: UiState, summaries: List<SubjectSummary>) {
                 "法令基準日: ${exam.year}年4月1日（この日に施行されている法令で出題）",
                 style = MaterialTheme.typography.bodySmall,
             )
-            Text("収録 ${state.questions.size}問　解いた問題 ${answered}問　正答率 ${percent(if (attempts == 0) null else corrects.toDouble() / attempts)}")
+            Text("収録 5肢択一 ${state.questions.size}問・○× ${state.trueFalse.size}問")
+            Text("5肢択一 解いた問題 ${answered}問　正答率 ${percent(if (attempts == 0) null else corrects.toDouble() / attempts)}")
         }
     }
 }
 
 @Composable
-private fun SubjectRow(s: SubjectSummary, onClick: () -> Unit) {
+private fun SubjectRow(s: SubjectSummary, tf: SubjectSummary?, onClick: () -> Unit) {
     Card(modifier = Modifier.fillMaxWidth().clickable(onClick = onClick)) {
         Column(Modifier.padding(horizontal = 16.dp, vertical = 12.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
             Row(verticalAlignment = Alignment.CenterVertically) {
@@ -134,8 +148,12 @@ private fun SubjectRow(s: SubjectSummary, onClick: () -> Unit) {
                 progress = { if (s.total == 0) 0f else s.answered.toFloat() / s.total },
                 modifier = Modifier.fillMaxWidth(),
             )
-            if (s.inReview > 0) {
-                Text("復習待ち ${s.inReview}問", style = MaterialTheme.typography.labelSmall, color = QuizColors.wrong())
+            tf?.let {
+                Text("○× ${it.answered}/${it.total}問　正答率 ${percent(it.rate)}", style = MaterialTheme.typography.bodySmall)
+            }
+            val review = s.inReview + (tf?.inReview ?: 0)
+            if (review > 0) {
+                Text("復習待ち ${review}問", style = MaterialTheme.typography.labelSmall, color = QuizColors.wrong())
             }
         }
     }

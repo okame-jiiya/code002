@@ -79,6 +79,7 @@ object QuestionParser {
             val answer = o.optInt("answer", 0) - 1
             val notes = o.optJSONArray("choiceNotes").strings()
             if (o.optString("id").isBlank()) problems += "id がありません"
+            if ("/" in o.optString("id")) problems += "id に「/」は使えません"
             if (o.optString("subject").isBlank()) problems += "subject がありません"
             if (o.optString("stem").isBlank()) problems += "stem（問題文）がありません"
             if (choices.size < 2) problems += "choices は2つ以上必要です"
