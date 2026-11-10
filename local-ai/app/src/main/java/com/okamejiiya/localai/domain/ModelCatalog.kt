@@ -40,6 +40,21 @@ object ModelCatalog {
     /**
      * おすすめモデル。サイズと目安 RAM は Google AI Edge Gallery のモデル一覧（2026-11 時点）より。
      */
+    /**
+     * 写真検索に使う埋め込みモデル（会話には使わないので一覧には出さない）。
+     * 写真と文章を同じ「意味の空間」に置けるので、「海で撮った写真」のような言葉で写真を探せる。
+     */
+    val EMBEDDING = ModelSpec(
+        id = "embeddinggemma-2-740m",
+        displayName = "EmbeddingGemma 2",
+        description = "写真検索用。写真と言葉の意味を比べるモデル。",
+        url = hf("litert-community/embeddinggemma-2-740m-litert-lm", "embeddinggemma-2-740m.litertlm"),
+        fileName = "embeddinggemma-2-740m.litertlm",
+        sizeBytes = 484_622_336,
+        minRamGb = 4,
+        license = "Gemma",
+    )
+
     val builtIn: List<ModelSpec> = listOf(
         ModelSpec(
             id = "gemma-4-E4B-it",

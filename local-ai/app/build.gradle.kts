@@ -13,8 +13,8 @@ android {
         // LiteRT-LM の GPU 実行は Android 12 以降を想定（対象は Pixel 10 Pro 以上）
         minSdk = 31
         targetSdk = 36
-        versionCode = 3
-        versionName = "0.3.0"
+        versionCode = 4
+        versionName = "0.4.0"
         ndk {
             // 対象端末は 64bit ARM のみ。APK を小さくする
             abiFilters += "arm64-v8a"
@@ -70,6 +70,10 @@ kotlin {
 dependencies {
     // 端末内で LLM を動かす Google 公式ランタイム（Gemma 4 対応）
     implementation("com.google.ai.edge.litertlm:litertlm-android:0.19.1")
+    // 写真検索の埋め込み（EmbeddingGemma 2 を端末内で動かす）
+    implementation("com.google.mediapipe:tasks-retrieval:1.2.0")
+    // オンライン検索の結果ページ・Web ページから文字を取り出す
+    implementation("org.jsoup:jsoup:1.22.1")
 
     val composeBom = platform("androidx.compose:compose-bom:2025.08.00")
     implementation(composeBom)

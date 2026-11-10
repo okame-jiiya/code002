@@ -1,6 +1,6 @@
 # ローカルAI（試作）
 
-Pixel 10 Pro 以上の Android スマホで、AI モデルを端末に保存して **通信なし** で会話するアプリの試作です。
+Pixel 10 Pro 以上の Android スマホで、AI モデルを端末に保存して **通信なし** で会話するアプリの試作です（オンライン検索を選んだときだけ、検索する言葉を外に送ります）。
 
 - 推論: Google 公式の [LiteRT-LM](https://github.com/google-ai-edge/LiteRT-LM)（`litertlm-android` 0.19.1）
 - 標準モデル: Gemma 4 E4B（約 3.7GB）。E2B・Gemma 3 1B・Qwen 2.5 1.5B も選べる
@@ -16,6 +16,14 @@ Pixel 10 Pro 以上の Android スマホで、AI モデルを端末に保存し�
   端末内の日本語認識があればオフライン）。ハンズフリーなら話し終わると自動でまた聞き取る
 - Google カレンダー: 端末に同期されたカレンダーを LiteRT-LM の道具呼び出しで確認・登録（Gemma 4）。
   登録は確認カードの「登録」（音声なら「はい」）で確定する。Google の API や OAuth は使わない
+- オンライン検索（Gemma 4 の道具呼び出し `search_web` / `read_web_page`）:
+  - DuckDuckGo（APIキー不要）: `html.duckduckgo.com/html/` の結果ページを jsoup で読む。公式 API ではないので、
+    ページの作りが変わったり機械的アクセスと判断されたりすると使えなくなる。Brave のキーがあれば失敗時に Brave で探し直す
+  - Brave Search API: 公式 API（`X-Subscription-Token`）。キーは設定で入力し端末内にだけ保存
+  - 回答には出典の URL を付けさせる。外に出るのは検索語と読むページの URL だけ
+- 写真検索（`search_photos`）: EmbeddingGemma 2（740M、約 485MB、MediaPipe `tasks-retrieval` の UniversalEmbedder）で
+  写真のサムネイル（512px）と言葉を同じベクトル空間に置き、言葉＋撮影日の範囲で探す。索引は `filesDir/photo_index.bin`。
+  新しい写真から順に登録し、途中で止めても再開できる。見つけた写真はチャットに並べ、押すと写真アプリで開く
 
 仕様書（実現性と構成、今後の段階）: https://claude.ai/artifact/Jn7r3Bg8N6j2zFWbpyBeDG
 
@@ -28,11 +36,12 @@ Pixel 10 Pro 以上の Android スマホで、AI モデルを端末に保存し�
 | 場所 | 役割 |
 | --- | --- |
 | `domain/` | モデル一覧、URL の解釈、履歴の切り詰め、記憶の抽出・統合・検索（Android に依存しない。単体テストあり） |
-| `data/` | 設定・会話・記憶の保存、モデルのダウンロード（DownloadManager）と取り込み、カレンダー（`CalendarRepo`）、音声（`VoiceIO`） |
-| `llm/` | LiteRT-LM の読み込み・会話・停止（`LlmEngine`）、カレンダーの道具（`CalendarTools`） |
+| `data/` | 設定・会話・記憶の保存、モデルのダウンロード（DownloadManager）と取り込み、カレンダー（`CalendarRepo`）、音声（`VoiceIO`）、検索（`WebSearchClient`）、写真の索引（`PhotoIndexer`） |
+| `llm/` | LiteRT-LM の読み込み・会話・停止（`LlmEngine`）、道具（`CalendarTools`、`SearchTools`、`PhotoTools`） |
 | `ui/` | Compose の画面（チャット / モデル / 設定） |
 
 ## 次の段階
 
-1. 専門知識パック（法律・会計税務から。EmbeddingGemma 2 で検索して出典つきで回答。記憶の検索も同じ仕組みに置き換える）
-2. 画像・音楽生成、低解像度の GIF アニメ
+1. Gmail（Google Cloud の OAuth クライアントが必要）
+2. 専門知識パック（法律・会計税務から。EmbeddingGemma 2 で検索して出典つきで回答。記憶の検索も同じ仕組みに置き換える）
+3. 画像・音楽生成、低解像度の GIF アニメ

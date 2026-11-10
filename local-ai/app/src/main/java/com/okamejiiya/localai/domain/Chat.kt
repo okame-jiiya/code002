@@ -13,6 +13,8 @@ data class ChatMessage(
     val error: Boolean = false,
     /** 利用者の評価。1 = 良い、-1 = 良くない、0 = なし。話し方の好みを学ぶのに使う。 */
     val rating: Int = 0,
+    /** AI が写真検索で見つけた写真（端末の写真の ID）。 */
+    val photos: List<Long> = emptyList(),
 )
 
 data class ChatSession(

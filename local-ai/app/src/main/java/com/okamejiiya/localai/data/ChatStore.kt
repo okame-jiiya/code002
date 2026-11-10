@@ -43,6 +43,7 @@ class ChatStore(context: Context) {
                     if (m.charsPerSecond > 0) put("cps", m.charsPerSecond)
                     if (m.error) put("error", true)
                     if (m.rating != 0) put("rating", m.rating)
+                    if (m.photos.isNotEmpty()) put("photos", JSONArray(m.photos))
                 })
             }
         })
@@ -60,6 +61,7 @@ class ChatStore(context: Context) {
                 charsPerSecond = m.optDouble("cps", 0.0),
                 error = m.optBoolean("error", false),
                 rating = m.optInt("rating", 0),
+                photos = m.optJSONArray("photos")?.let { a -> (0 until a.length()).map { a.getLong(it) } }.orEmpty(),
             )
         }
         return ChatSession(

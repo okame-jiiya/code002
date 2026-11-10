@@ -1,6 +1,18 @@
 package com.okamejiiya.localai.ui
 
 import androidx.compose.foundation.background
+import androidx.compose.foundation.Image
+import androidx.compose.foundation.lazy.LazyRow
+import androidx.compose.runtime.produceState
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.ImageBitmap
+import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.layout.ContentScale
+import android.content.Intent
+import android.net.Uri
+import android.util.Size
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -128,7 +140,7 @@ fun ChatScreen(
                     Button(onClick = { vm.ensureLoaded() }) { Text("もう一度読み込む") }
                     Text("設定で「CPU」を選ぶと動く場合があります", style = MaterialTheme.typography.bodySmall)
                 }
-                else -> MessageList(state, onRate = vm::rate)
+                else -> MessageList(state, onRate = vm::rate, photoUri = vm::photoUri)
             }
             if (state.engine is EngineState.Loading) {
                 Column(
@@ -258,7 +270,7 @@ private fun NoModelCard(onOpenModels: () -> Unit) {
 }
 
 @Composable
-private fun MessageList(state: UiState, onRate: (Int, Int) -> Unit) {
+private fun MessageList(state: UiState, onRate: (Int, Int) -> Unit, photoUri: (Long) -> Uri) {
     val messages = state.current?.messages.orEmpty()
     val listState = rememberLazyListState()
     val count = messages.size + if (state.generating) 1 else 0
@@ -272,12 +284,14 @@ private fun MessageList(state: UiState, onRate: (Int, Int) -> Unit) {
         return
     }
     LazyColumn(Modifier.fillMaxSize(), state = listState, contentPadding = PaddingValues(12.dp)) {
-        itemsIndexed(messages) { i, m -> Bubble(m, onRate = { v -> onRate(i, v) }) }
+        itemsIndexed(messages) { i, m -> Bubble(m, photoUri, onRate = { v -> onRate(i, v) }) }
         if (state.generating) {
             item {
                 Bubble(
                     ChatMessage(Role.MODEL, state.partial.ifEmpty { "考えています…" }, thought = state.partialThought),
+                    photoUri,
                     live = true,
+                    status = state.toolStatus,
                 )
             }
         }
@@ -285,7 +299,13 @@ private fun MessageList(state: UiState, onRate: (Int, Int) -> Unit) {
 }
 
 @Composable
-private fun Bubble(m: ChatMessage, live: Boolean = false, onRate: ((Int) -> Unit)? = null) {
+private fun Bubble(
+    m: ChatMessage,
+    photoUri: (Long) -> Uri,
+    live: Boolean = false,
+    status: String = "",
+    onRate: ((Int) -> Unit)? = null,
+) {
     val mine = m.role == Role.USER
     var showThought by remember { mutableStateOf(live) }
     Row(
@@ -317,7 +337,11 @@ private fun Bubble(m: ChatMessage, live: Boolean = false, onRate: ((Int) -> Unit
                     Spacer(Modifier.size(6.dp))
                 }
             }
+            if (live && status.isNotEmpty()) {
+                Text(status, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.primary)
+            }
             SelectionContainer { Text(m.text) }
+            if (m.photos.isNotEmpty()) PhotoStrip(m.photos, photoUri)
             if (!mine && !live && !m.error) {
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     Text(Format.speed(m.charsPerSecond), style = MaterialTheme.typography.labelSmall,
@@ -397,4 +421,41 @@ private fun RateButton(label: String, selected: Boolean, onClick: () -> Unit) {
             )
             .padding(horizontal = 6.dp, vertical = 2.dp),
     )
+}
+
+/** AI が見つけた写真の一覧。押すと写真アプリなどで開く。 */
+@Composable
+private fun PhotoStrip(ids: List<Long>, photoUri: (Long) -> Uri) {
+    val context = LocalContext.current
+    LazyRow(
+        Modifier.padding(top = 6.dp),
+        horizontalArrangement = Arrangement.spacedBy(6.dp),
+    ) {
+        items(ids, key = { it }) { id ->
+            val uri = photoUri(id)
+            val bitmap by produceState<ImageBitmap?>(null, uri) {
+                value = withContext(Dispatchers.IO) {
+                    runCatching { context.contentResolver.loadThumbnail(uri, Size(256, 256), null).asImageBitmap() }.getOrNull()
+                }
+            }
+            Box(
+                Modifier.size(96.dp)
+                    .clip(RoundedCornerShape(8.dp))
+                    .background(MaterialTheme.colorScheme.surface)
+                    .clickable {
+                        val intent = Intent(Intent.ACTION_VIEW).setDataAndType(uri, "image/*")
+                            .addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+                        runCatching { context.startActivity(intent) }
+                    },
+                contentAlignment = Alignment.Center,
+            ) {
+                val b = bitmap
+                if (b != null) {
+                    Image(b, contentDescription = "見つかった写真", contentScale = ContentScale.Crop, modifier = Modifier.fillMaxSize())
+                } else {
+                    Text("🖼", style = MaterialTheme.typography.titleLarge)
+                }
+            }
+        }
+    }
 }

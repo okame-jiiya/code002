@@ -7,6 +7,11 @@ import androidx.lifecycle.viewModelScope
 import com.okamejiiya.localai.data.AppSettings
 import com.okamejiiya.localai.data.CalendarRepo
 import com.okamejiiya.localai.data.VoiceIO
+import com.okamejiiya.localai.data.PhotoIndexer
+import com.okamejiiya.localai.data.WebSearchClient
+import com.okamejiiya.localai.domain.SearchProvider
+import com.okamejiiya.localai.llm.PhotoTools
+import com.okamejiiya.localai.llm.SearchTools
 import com.okamejiiya.localai.data.ChatStore
 import com.okamejiiya.localai.data.MemoryStore
 import com.okamejiiya.localai.data.DownloadProgress
@@ -53,6 +58,21 @@ data class ModelRow(
     val importing: Long? = null,
 )
 
+/** 写真検索の準備の様子。 */
+data class PhotoIndexState(
+    val modelInstalled: Boolean = false,
+    val download: DownloadProgress? = null,
+    val permission: Boolean = false,
+    val indexed: Int = 0,
+    /** 索引にまだ入っていない写真の数（null = 数えていない）。 */
+    val pending: Int? = null,
+    val total: Int = 0,
+    val running: Boolean = false,
+    val progressDone: Int = 0,
+    val progressTotal: Int = 0,
+    val backend: String = "",
+)
+
 sealed interface EngineState {
     data object NoModel : EngineState
     data object Idle : EngineState
@@ -84,6 +104,9 @@ data class UiState(
     val listening: Boolean = false,
     val heard: String = "",
     val speaking: Boolean = false,
+    /** 生成中に AI が使っている道具（「検索中: 〜」など）。 */
+    val toolStatus: String = "",
+    val photo: PhotoIndexState = PhotoIndexState(),
 )
 
 class MainViewModel(app: Application) : AndroidViewModel(app), VoiceIO.Listener {
@@ -98,6 +121,22 @@ class MainViewModel(app: Application) : AndroidViewModel(app), VoiceIO.Listener 
             it.copy(pendingEvent = draft, pendingEventText = CalendarRules.describe(draft, ZoneId.systemDefault()))
         }
     }
+    private val webClient = WebSearchClient()
+    private val photoIndexer = PhotoIndexer(app) { modelStore.fileOf(ModelCatalog.EMBEDDING) }
+    private val searchTools = SearchTools(
+        webClient,
+        provider = { _state.value.settings.searchProvider },
+        braveKey = { _state.value.settings.braveApiKey },
+        onActivity = ::showToolActivity,
+    )
+
+    /** 今の応答で AI が見つけた写真。応答が終わったらメッセージに付ける。 */
+    @Volatile
+    private var foundPhotos: List<Long> = emptyList()
+    private val photoTools = PhotoTools(photoIndexer, ::showToolActivity) { hits ->
+        foundPhotos = (foundPhotos + hits.map { it.id }).distinct()
+    }
+    private var indexing: Job? = null
     private val voice = VoiceIO(app, this)
     private val engine = LlmEngine(File(app.cacheDir, "litertlm").apply { mkdirs() })
 
@@ -115,9 +154,11 @@ class MainViewModel(app: Application) : AndroidViewModel(app), VoiceIO.Listener 
             while (isActive) {
                 delay(1000)
                 if (_state.value.models.any { it.download != null && !it.download.failed }) refreshModels()
+                _state.value.photo.download?.let { if (!it.failed) refreshPhotoModel() }
             }
         }
         ensureLoaded()
+        refreshPhotoIndex()
     }
 
     // ---------------- モデル ----------------
@@ -282,22 +323,48 @@ class MainViewModel(app: Application) : AndroidViewModel(app), VoiceIO.Listener 
             append(s.systemPrompt.trim())
             append("\n")
             append(CalendarRules.nowText(ZonedDateTime.now()))
-            if (tools().isNotEmpty()) {
+            val t = toolGroups()
+            if (Tool.CALENDAR in t) {
                 append("\n予定の確認や登録を頼まれたら、カレンダーの道具を使ってください。")
                 append("日付は現在の日時をもとに YYYY-MM-DD に直して渡してください。")
+            }
+            if (Tool.SEARCH in t) {
+                append("\n最新の情報や、自分の知識では確かでないことは search_web で調べてから答えてください。")
+                append("調べた内容を使ったら、最後に出典の URL を示してください。")
+            }
+            if (Tool.PHOTOS in t) {
+                append("\n利用者の写真を探すよう頼まれたら search_photos を使ってください。")
             }
         }
     }
 
-    /** 今のモデルと設定で使える道具。 */
-    private fun tools(): List<ToolProvider> {
-        val spec = activeSpec() ?: return emptyList()
+    private enum class Tool { CALENDAR, SEARCH, PHOTOS }
+
+    /** 今のモデル・設定・許可で使える道具の種類。 */
+    private fun toolGroups(): Set<Tool> {
+        val spec = activeSpec() ?: return emptySet()
+        if (!spec.supportsTools) return emptySet()
         val s = _state.value.settings
-        return if (spec.supportsTools && s.calendarEnabled && calendarRepo.canRead()) calendarTools.providers() else emptyList()
+        return buildSet {
+            if (s.calendarEnabled && calendarRepo.canRead()) add(Tool.CALENDAR)
+            if (s.searchProvider != SearchProvider.OFF) add(Tool.SEARCH)
+            if (s.photoSearchEnabled && photoIndexer.canRead() && photoIndexer.modelReady()) add(Tool.PHOTOS)
+        }
     }
+
+    private fun tools(): List<ToolProvider> = toolGroups().flatMap {
+        when (it) {
+            Tool.CALENDAR -> calendarTools.providers()
+            Tool.SEARCH -> searchTools.providers()
+            Tool.PHOTOS -> photoTools.providers()
+        }
+    }
+
+    private fun showToolActivity(text: String) = _state.update { it.copy(toolStatus = text) }
 
     /** 許可が変わったら、道具の有無を反映して会話を作り直す。 */
     fun onPermissionsChanged() {
+        refreshPhotoIndex()
         if (_state.value.engine is EngineState.Ready && !_state.value.generating) {
             viewModelScope.launch { runCatching { restartConversation() } }
         }
@@ -339,6 +406,111 @@ class MainViewModel(app: Application) : AndroidViewModel(app), VoiceIO.Listener 
         saveSession(updated)
         _state.update { it.copy(current = updated) }
     }
+
+    // ---------------- 写真検索 ----------------
+
+    /** 写真検索用モデルの有無・ダウンロード状況を見る。 */
+    private fun refreshPhotoModel() {
+        val spec = ModelCatalog.EMBEDDING
+        val before = _state.value.photo.modelInstalled
+        val installed = modelStore.isInstalled(spec)
+        _state.update { it.copy(photo = it.photo.copy(modelInstalled = installed, download = modelStore.poll(spec))) }
+        if (installed && !before) {
+            onPermissionsChanged()
+            if (photoIndexer.canRead()) startIndexing()
+        }
+    }
+
+    /** 索引の枚数・未登録の枚数を数え直す。 */
+    fun refreshPhotoIndex() {
+        refreshPhotoModel()
+        viewModelScope.launch {
+            val perm = photoIndexer.canRead()
+            val (pending, total) = withContext(Dispatchers.IO) { runCatching { photoIndexer.pending() }.getOrDefault(0 to 0) }
+            _state.update {
+                it.copy(
+                    photo = it.photo.copy(
+                        permission = perm,
+                        indexed = photoIndexer.items.size,
+                        pending = if (perm) pending else null,
+                        total = total,
+                    ),
+                )
+            }
+        }
+    }
+
+    fun downloadPhotoModel() {
+        val spec = ModelCatalog.EMBEDDING
+        if (modelStore.freeBytes() < spec.sizeBytes + 300_000_000L) {
+            toast("空き容量が足りません（必要: ${Format.bytes(spec.sizeBytes)}）")
+            return
+        }
+        runCatching { modelStore.startDownload(spec) }
+            .onFailure { toast("ダウンロードを始められません: ${it.message}") }
+        refreshPhotoModel()
+    }
+
+    fun cancelPhotoModel() {
+        modelStore.cancelDownload(ModelCatalog.EMBEDDING)
+        refreshPhotoModel()
+    }
+
+    fun deletePhotoModel() {
+        stopIndexing()
+        photoIndexer.close()
+        modelStore.delete(ModelCatalog.EMBEDDING)
+        refreshPhotoIndex()
+        onPermissionsChanged()
+    }
+
+    /** 新しい写真を索引に足す。アプリを開いている間だけ進み、止めても続きから再開できる。 */
+    fun startIndexing() {
+        if (indexing?.isActive == true) return
+        if (!photoIndexer.canRead() || !photoIndexer.modelReady()) {
+            refreshPhotoIndex()
+            return
+        }
+        _state.update { it.copy(photo = it.photo.copy(running = true, progressDone = 0, progressTotal = 0)) }
+        indexing = viewModelScope.launch {
+            val job = coroutineContext[Job]
+            val result = withContext(Dispatchers.Default) {
+                runCatching {
+                    photoIndexer.update(
+                        onProgress = { done, total ->
+                            _state.update {
+                                it.copy(
+                                    photo = it.photo.copy(
+                                        progressDone = done, progressTotal = total,
+                                        indexed = photoIndexer.items.size, backend = photoIndexer.backend,
+                                    ),
+                                )
+                            }
+                        },
+                        keepGoing = { job?.isActive == true },
+                    )
+                }
+            }
+            _state.update { it.copy(photo = it.photo.copy(running = false, backend = photoIndexer.backend)) }
+            result.onSuccess { if (it > 0) toast("写真 ${it} 枚を検索できるようにしました") }
+                .onFailure { if (it !is CancellationException) toast("写真の索引を作れませんでした: ${it.message}") }
+            refreshPhotoIndex()
+        }
+    }
+
+    fun stopIndexing() {
+        indexing?.cancel()
+        indexing = null
+        _state.update { it.copy(photo = it.photo.copy(running = false)) }
+    }
+
+    fun clearPhotoIndex() {
+        stopIndexing()
+        photoIndexer.clear()
+        refreshPhotoIndex()
+    }
+
+    fun photoUri(id: Long): Uri = photoIndexer.uriOf(id)
 
     // ---------------- 音声 ----------------
 
@@ -536,7 +708,8 @@ class MainViewModel(app: Application) : AndroidViewModel(app), VoiceIO.Listener 
         val needsReload = old.activeModelId != new.activeModelId || old.backend != new.backend ||
             old.maxTokens != new.maxTokens
         val needsNewConversation = old.systemPrompt != new.systemPrompt || old.temperature != new.temperature ||
-            old.topK != new.topK || old.topP != new.topP || old.calendarEnabled != new.calendarEnabled
+            old.topK != new.topK || old.topP != new.topP || old.calendarEnabled != new.calendarEnabled ||
+            old.searchProvider != new.searchProvider || old.photoSearchEnabled != new.photoSearchEnabled
         when {
             needsReload -> ensureLoaded()
             needsNewConversation && _state.value.engine is EngineState.Ready ->
@@ -606,7 +779,8 @@ class MainViewModel(app: Application) : AndroidViewModel(app), VoiceIO.Listener 
         val isFirstTurn = base.messages.isEmpty()
         val withUser = base.copy(messages = base.messages + userMsg, updatedAt = now)
         saveSession(withUser)
-        _state.update { it.copy(current = withUser, generating = true, partial = "", partialThought = "") }
+        foundPhotos = emptyList()
+        _state.update { it.copy(current = withUser, generating = true, partial = "", partialThought = "", toolStatus = "") }
 
         val thinking = _state.value.settings.thinking && activeSpec()?.supportsThinking == true
         val speak = fromVoice || _state.value.settings.speakAllReplies
@@ -664,6 +838,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app), VoiceIO.Listener 
                     thought = thought.toString().trim(),
                     createdAt = System.currentTimeMillis(),
                     charsPerSecond = answer.length * 1000.0 / elapsed,
+                    photos = foundPhotos,
                 )
             }
             val done = withUser.copy(messages = withUser.messages + reply, updatedAt = System.currentTimeMillis())
@@ -671,7 +846,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app), VoiceIO.Listener 
             _state.update {
                 // 生成中に別の会話へ移っていたら、画面はそのままにして保存だけする
                 val shown = if (it.current?.id == done.id) done else it.current
-                it.copy(current = shown, generating = false, partial = "", partialThought = "")
+                it.copy(current = shown, generating = false, partial = "", partialThought = "", toolStatus = "")
             }
             // 読み上げが終わったら（ハンズフリーなら）また聞き取る
             if (speak) voice.endReply()
@@ -709,6 +884,8 @@ class MainViewModel(app: Application) : AndroidViewModel(app), VoiceIO.Listener 
 
     override fun onCleared() {
         voice.release()
+        indexing?.cancel()
+        photoIndexer.close()
         engine.stop()
         // ViewModel が破棄されたらモデルのメモリを解放する
         kotlinx.coroutines.runBlocking { engine.release() }

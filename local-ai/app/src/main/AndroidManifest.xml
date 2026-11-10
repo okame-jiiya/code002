@@ -1,7 +1,7 @@
 <?xml version="1.0" encoding="utf-8"?>
 <manifest xmlns:android="http://schemas.android.com/apk/res/android">
 
-    <!-- モデルのダウンロードだけに使う。会話の内容は端末の外に出さない -->
+    <!-- モデルのダウンロードと、オンライン検索（設定で選んだときだけ）に使う -->
     <uses-permission android:name="android.permission.INTERNET" />
     <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
     <!-- 音声で話しかけるため -->
@@ -9,6 +9,10 @@
     <!-- 端末のカレンダー（Google カレンダーと同期）の予定を確認・登録するため -->
     <uses-permission android:name="android.permission.READ_CALENDAR" />
     <uses-permission android:name="android.permission.WRITE_CALENDAR" />
+    <!-- 写真検索のため（写真は端末の外に出さない） -->
+    <uses-permission android:name="android.permission.READ_MEDIA_IMAGES" />
+    <uses-permission android:name="android.permission.READ_MEDIA_VISUAL_USER_SELECTED" />
+    <uses-permission android:name="android.permission.READ_EXTERNAL_STORAGE" android:maxSdkVersion="32" />
 
     <!-- Android 11 以降で音声認識と読み上げのサービスを見つけるため -->
     <queries>

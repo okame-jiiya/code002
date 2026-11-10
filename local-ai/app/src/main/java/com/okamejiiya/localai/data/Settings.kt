@@ -3,6 +3,7 @@ package com.okamejiiya.localai.data
 import android.content.Context
 import androidx.core.content.edit
 import com.okamejiiya.localai.domain.ModelCatalog
+import com.okamejiiya.localai.domain.SearchProvider
 
 enum class BackendChoice(val label: String) { GPU("GPU（速い）"), CPU("CPU（安定）") }
 
@@ -23,6 +24,12 @@ data class AppSettings(
     val handsFree: Boolean = true,
     /** AI がカレンダーの道具を使えるようにする。 */
     val calendarEnabled: Boolean = true,
+    /** オンライン検索の方法。検索する言葉だけが端末の外に出る。 */
+    val searchProvider: SearchProvider = SearchProvider.DUCKDUCKGO,
+    /** DuckDuckGo で失敗したら Brave（キーがあれば）で探し直す。 */
+    val braveApiKey: String = "",
+    /** AI が端末の写真を探せるようにする。 */
+    val photoSearchEnabled: Boolean = true,
 ) {
     companion object {
         const val DEFAULT_SYSTEM_PROMPT =
@@ -51,6 +58,10 @@ class SettingsStore(context: Context) {
             speechRate = prefs.getFloat("speechRate", d.speechRate),
             handsFree = prefs.getBoolean("handsFree", d.handsFree),
             calendarEnabled = prefs.getBoolean("calendarEnabled", d.calendarEnabled),
+            searchProvider = runCatching { SearchProvider.valueOf(prefs.getString("searchProvider", d.searchProvider.name)!!) }
+                .getOrDefault(d.searchProvider),
+            braveApiKey = prefs.getString("braveApiKey", d.braveApiKey) ?: "",
+            photoSearchEnabled = prefs.getBoolean("photoSearchEnabled", d.photoSearchEnabled),
         )
     }
 
@@ -67,5 +78,8 @@ class SettingsStore(context: Context) {
         putFloat("speechRate", s.speechRate)
         putBoolean("handsFree", s.handsFree)
         putBoolean("calendarEnabled", s.calendarEnabled)
+        putString("searchProvider", s.searchProvider.name)
+        putString("braveApiKey", s.braveApiKey.trim())
+        putBoolean("photoSearchEnabled", s.photoSearchEnabled)
     }
 }
