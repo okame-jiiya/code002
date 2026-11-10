@@ -1,0 +1,56 @@
+package com.okamejiiya.localai.data
+
+import android.content.Context
+import androidx.core.content.edit
+import com.okamejiiya.localai.domain.ModelCatalog
+
+enum class BackendChoice(val label: String) { GPU("GPU（速い）"), CPU("CPU（安定）") }
+
+data class AppSettings(
+    val activeModelId: String = ModelCatalog.DEFAULT_ID,
+    val backend: BackendChoice = BackendChoice.GPU,
+    val temperature: Float = 1.0f,
+    val topK: Int = 64,
+    val topP: Float = 0.95f,
+    /** 0 = モデルの既定値を使う。 */
+    val maxTokens: Int = 0,
+    val thinking: Boolean = false,
+    val systemPrompt: String = DEFAULT_SYSTEM_PROMPT,
+) {
+    companion object {
+        const val DEFAULT_SYSTEM_PROMPT =
+            "あなたは利用者のスマホの中だけで動くアシスタントです。日本語で、結論から簡潔に答えてください。" +
+                "分からないことや確信のないことは、そうはっきり伝えてください。"
+    }
+}
+
+/** 設定は端末内の SharedPreferences に保存する。 */
+class SettingsStore(context: Context) {
+    private val prefs = context.getSharedPreferences("settings", Context.MODE_PRIVATE)
+
+    fun load(): AppSettings {
+        val d = AppSettings()
+        return AppSettings(
+            activeModelId = prefs.getString("activeModelId", d.activeModelId) ?: d.activeModelId,
+            backend = runCatching { BackendChoice.valueOf(prefs.getString("backend", d.backend.name)!!) }
+                .getOrDefault(d.backend),
+            temperature = prefs.getFloat("temperature", d.temperature),
+            topK = prefs.getInt("topK", d.topK),
+            topP = prefs.getFloat("topP", d.topP),
+            maxTokens = prefs.getInt("maxTokens", d.maxTokens),
+            thinking = prefs.getBoolean("thinking", d.thinking),
+            systemPrompt = prefs.getString("systemPrompt", d.systemPrompt) ?: d.systemPrompt,
+        )
+    }
+
+    fun save(s: AppSettings) = prefs.edit {
+        putString("activeModelId", s.activeModelId)
+        putString("backend", s.backend.name)
+        putFloat("temperature", s.temperature)
+        putInt("topK", s.topK)
+        putFloat("topP", s.topP)
+        putInt("maxTokens", s.maxTokens)
+        putBoolean("thinking", s.thinking)
+        putString("systemPrompt", s.systemPrompt)
+    }
+}

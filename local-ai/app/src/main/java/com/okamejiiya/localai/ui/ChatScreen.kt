@@ -1,0 +1,294 @@
+package com.okamejiiya.localai.ui
+
+import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.consumeWindowInsets
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.imePadding
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.selection.SelectionContainer
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.Send
+import androidx.compose.material.icons.filled.Close
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.Button
+import androidx.compose.material3.Card
+import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.FilledIconButton
+import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material3.Icon
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.dp
+import com.okamejiiya.localai.domain.ChatMessage
+import com.okamejiiya.localai.domain.Format
+import com.okamejiiya.localai.domain.Role
+import java.text.SimpleDateFormat
+import java.util.Date
+import java.util.Locale
+
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+fun ChatScreen(
+    state: UiState,
+    vm: MainViewModel,
+    onOpenModels: () -> Unit,
+    contentPadding: PaddingValues,
+) {
+    var showHistory by remember { mutableStateOf(false) }
+    var input by rememberSaveable { mutableStateOf("") }
+
+    Column(Modifier.fillMaxSize().padding(contentPadding).consumeWindowInsets(contentPadding).imePadding()) {
+        // 上部: 会話名・モデルの状態・履歴/新規
+        Row(
+            Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 6.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Column(Modifier.weight(1f)) {
+                Text(
+                    state.current?.title ?: "新しい会話",
+                    style = MaterialTheme.typography.titleMedium,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
+                Text(engineLabel(state.engine), style = MaterialTheme.typography.labelSmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant)
+            }
+            TextButton(onClick = { showHistory = true }) { Text("履歴") }
+            TextButton(onClick = { vm.newChat() }, enabled = !state.generating) { Text("新規") }
+        }
+        HorizontalDivider()
+
+        Box(Modifier.weight(1f).fillMaxWidth()) {
+            when (val e = state.engine) {
+                EngineState.NoModel -> NoModelCard(onOpenModels)
+                is EngineState.Failed -> Column(
+                    Modifier.align(Alignment.Center).padding(24.dp),
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                ) {
+                    Text("モデルを読み込めませんでした", fontWeight = FontWeight.Bold)
+                    Text(e.message, style = MaterialTheme.typography.bodySmall)
+                    Spacer(Modifier.size(12.dp))
+                    Button(onClick = { vm.ensureLoaded() }) { Text("もう一度読み込む") }
+                    Text("設定で「CPU」を選ぶと動く場合があります", style = MaterialTheme.typography.bodySmall)
+                }
+                else -> MessageList(state)
+            }
+            if (state.engine is EngineState.Loading) {
+                Column(
+                    Modifier.align(Alignment.Center).background(
+                        MaterialTheme.colorScheme.surfaceVariant, RoundedCornerShape(12.dp),
+                    ).padding(20.dp),
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                ) {
+                    CircularProgressIndicator()
+                    Spacer(Modifier.size(8.dp))
+                    Text("${(state.engine as EngineState.Loading).modelName} を読み込み中…")
+                    Text("初回は10秒ほどかかります", style = MaterialTheme.typography.bodySmall)
+                }
+            }
+        }
+
+        // 入力欄
+        Row(Modifier.fillMaxWidth().padding(8.dp), verticalAlignment = Alignment.Bottom) {
+            OutlinedTextField(
+                value = input,
+                onValueChange = { input = it },
+                modifier = Modifier.weight(1f).heightIn(max = 160.dp),
+                placeholder = { Text("メッセージ（端末の中だけで処理されます）") },
+            )
+            Spacer(Modifier.size(8.dp))
+            if (state.generating) {
+                FilledIconButton(onClick = { vm.stop() }) {
+                    Icon(Icons.Filled.Close, contentDescription = "停止")
+                }
+            } else {
+                FilledIconButton(
+                    onClick = {
+                        vm.send(input)
+                        input = ""
+                    },
+                    enabled = input.isNotBlank() && state.engine is EngineState.Ready,
+                ) {
+                    Icon(Icons.AutoMirrored.Filled.Send, contentDescription = "送信")
+                }
+            }
+        }
+    }
+
+    if (showHistory) HistoryDialog(state, vm, onDismiss = { showHistory = false })
+}
+
+private fun engineLabel(e: EngineState) = when (e) {
+    EngineState.NoModel -> "モデル未選択"
+    EngineState.Idle -> "待機中"
+    is EngineState.Loading -> "読み込み中: ${e.modelName}"
+    is EngineState.Ready -> "${e.modelName}（${e.backend}）・オフライン"
+    is EngineState.Failed -> "読み込み失敗"
+}
+
+@Composable
+private fun NoModelCard(onOpenModels: () -> Unit) {
+    Column(Modifier.fillMaxSize().padding(24.dp), verticalArrangement = Arrangement.Center) {
+        Card {
+            Column(Modifier.padding(16.dp)) {
+                Text("まずモデルを入れましょう", style = MaterialTheme.typography.titleMedium)
+                Spacer(Modifier.size(8.dp))
+                Text(
+                    "このアプリはAIモデルをスマホに保存して、通信なしで動かします。" +
+                        "「モデル」タブで Gemma 4 E4B（約3.7GB）をダウンロードしてください。Wi-Fi をおすすめします。",
+                )
+                Spacer(Modifier.size(12.dp))
+                Button(onClick = onOpenModels) { Text("モデルを選ぶ") }
+            }
+        }
+    }
+}
+
+@Composable
+private fun MessageList(state: UiState) {
+    val messages = state.current?.messages.orEmpty()
+    val listState = rememberLazyListState()
+    val count = messages.size + if (state.generating) 1 else 0
+    LaunchedEffect(count, state.partial.length / 80) {
+        if (count > 0) listState.animateScrollToItem(count - 1)
+    }
+    if (count == 0) {
+        Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+            Text("何でも聞いてください", color = MaterialTheme.colorScheme.onSurfaceVariant)
+        }
+        return
+    }
+    LazyColumn(Modifier.fillMaxSize(), state = listState, contentPadding = PaddingValues(12.dp)) {
+        items(messages) { m -> Bubble(m) }
+        if (state.generating) {
+            item {
+                Bubble(
+                    ChatMessage(Role.MODEL, state.partial.ifEmpty { "考えています…" }, thought = state.partialThought),
+                    live = true,
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun Bubble(m: ChatMessage, live: Boolean = false) {
+    val mine = m.role == Role.USER
+    var showThought by remember { mutableStateOf(live) }
+    Row(
+        Modifier.fillMaxWidth().padding(vertical = 4.dp),
+        horizontalArrangement = if (mine) Arrangement.End else Arrangement.Start,
+    ) {
+        Column(
+            Modifier.widthIn(max = 320.dp)
+                .background(
+                    when {
+                        m.error -> MaterialTheme.colorScheme.errorContainer
+                        mine -> MaterialTheme.colorScheme.primaryContainer
+                        else -> MaterialTheme.colorScheme.surfaceVariant
+                    },
+                    RoundedCornerShape(14.dp),
+                )
+                .padding(horizontal = 12.dp, vertical = 8.dp),
+        ) {
+            if (m.thought.isNotBlank()) {
+                Text(
+                    if (showThought) "▼ 考えた過程" else "▶ 考えた過程",
+                    style = MaterialTheme.typography.labelSmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    modifier = Modifier.clickable { showThought = !showThought },
+                )
+                if (showThought) {
+                    Text(m.thought, style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    Spacer(Modifier.size(6.dp))
+                }
+            }
+            SelectionContainer { Text(m.text) }
+            if (!mine && m.charsPerSecond > 0) {
+                Text(Format.speed(m.charsPerSecond), style = MaterialTheme.typography.labelSmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant)
+            }
+        }
+    }
+}
+
+@Composable
+private fun HistoryDialog(state: UiState, vm: MainViewModel, onDismiss: () -> Unit) {
+    val fmt = remember { SimpleDateFormat("M/d HH:mm", Locale.JAPAN) }
+    var confirmDelete by remember { mutableStateOf<String?>(null) }
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        confirmButton = { TextButton(onClick = onDismiss) { Text("閉じる") } },
+        title = { Text("会話の履歴") },
+        text = {
+            if (state.sessions.isEmpty()) {
+                Text("まだ会話がありません")
+            } else {
+                LazyColumn(Modifier.heightIn(max = 420.dp)) {
+                    items(state.sessions, key = { it.id }) { s ->
+                        Row(
+                            Modifier.fillMaxWidth().clickable {
+                                vm.openChat(s.id)
+                                onDismiss()
+                            }.padding(vertical = 8.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            Column(Modifier.weight(1f)) {
+                                Text(s.title, maxLines = 1, overflow = TextOverflow.Ellipsis,
+                                    fontWeight = if (s.id == state.current?.id) FontWeight.Bold else FontWeight.Normal)
+                                Text("${fmt.format(Date(s.updatedAt))}・${s.messages.size}件",
+                                    style = MaterialTheme.typography.labelSmall)
+                            }
+                            TextButton(onClick = { confirmDelete = s.id }) { Text("削除") }
+                        }
+                        HorizontalDivider()
+                    }
+                }
+            }
+        },
+    )
+    confirmDelete?.let { id ->
+        AlertDialog(
+            onDismissRequest = { confirmDelete = null },
+            title = { Text("この会話を削除しますか？") },
+            text = { Text("端末から完全に消え、元に戻せません。") },
+            confirmButton = {
+                TextButton(onClick = {
+                    vm.deleteChat(id)
+                    confirmDelete = null
+                }) { Text("削除") }
+            },
+            dismissButton = { TextButton(onClick = { confirmDelete = null }) { Text("やめる") } },
+        )
+    }
+}

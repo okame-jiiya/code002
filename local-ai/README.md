@@ -1,0 +1,31 @@
+# ローカルAI（試作）
+
+Pixel 10 Pro 以上の Android スマホで、AI モデルを端末に保存して **通信なし** で会話するアプリの試作です。
+
+- 推論: Google 公式の [LiteRT-LM](https://github.com/google-ai-edge/LiteRT-LM)（`litertlm-android` 0.19.1）
+- 標準モデル: Gemma 4 E4B（約 3.7GB）。E2B・Gemma 3 1B・Qwen 2.5 1.5B も選べる
+- モデル入替: おすすめ一覧からダウンロード / URL（.litertlm）から追加 / 端末内ファイルの取り込み
+- GPU で読み込めないときは自動で CPU に切り替え
+- 会話は端末内（`filesDir/chats`）に保存。履歴を開くと続きから話せる
+- 思考モード（Gemma 4）、温度、扱える長さ、基本の指示を設定で変更
+
+仕様書（実現性と構成、今後の段階）: https://claude.ai/artifact/Jn7r3Bg8N6j2zFWbpyBeDG
+
+## インストール
+
+[Release `local-ai-latest`](https://github.com/okame-jiiya/code002/releases/tag/local-ai-latest) の `LocalAi-debug.apk` をスマホで開いてインストールします（リポジトリが非公開のため GitHub へのログインが必要）。
+
+## 構成
+
+| 場所 | 役割 |
+| --- | --- |
+| `domain/` | モデル一覧、URL の解釈、履歴の切り詰めなど（Android に依存しない。単体テストあり） |
+| `data/` | 設定・会話の保存、モデルのダウンロード（DownloadManager）と取り込み |
+| `llm/LlmEngine.kt` | LiteRT-LM の読み込み・会話・停止 |
+| `ui/` | Compose の画面（チャット / モデル / 設定） |
+
+## 次の段階
+
+1. 専門知識パック（法律・会計税務から。EmbeddingGemma 2 で検索して出典つきで回答）
+2. 会話からの学習（プロフィール・話し方の好み・過去の要約）
+3. 画像・音楽生成、低解像度の GIF アニメ
