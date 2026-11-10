@@ -19,6 +19,7 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.selection.SelectionContainer
@@ -79,8 +80,18 @@ fun ChatScreen(
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
                 )
-                Text(engineLabel(state.engine), style = MaterialTheme.typography.labelSmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant)
+                Text(
+                    if (state.learning) "会話から覚えています…" else engineLabel(state.engine),
+                    style = MaterialTheme.typography.labelSmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+            }
+            if (state.memory.enabled) {
+                TextButton(
+                    onClick = { vm.learnNow() },
+                    enabled = state.current != null && !state.generating && !state.learning &&
+                        state.engine is EngineState.Ready,
+                ) { Text("覚える") }
             }
             TextButton(onClick = { showHistory = true }) { Text("履歴") }
             TextButton(onClick = { vm.newChat() }, enabled = !state.generating) { Text("新規") }
@@ -100,7 +111,7 @@ fun ChatScreen(
                     Button(onClick = { vm.ensureLoaded() }) { Text("もう一度読み込む") }
                     Text("設定で「CPU」を選ぶと動く場合があります", style = MaterialTheme.typography.bodySmall)
                 }
-                else -> MessageList(state)
+                else -> MessageList(state, onRate = vm::rate)
             }
             if (state.engine is EngineState.Loading) {
                 Column(
@@ -174,7 +185,7 @@ private fun NoModelCard(onOpenModels: () -> Unit) {
 }
 
 @Composable
-private fun MessageList(state: UiState) {
+private fun MessageList(state: UiState, onRate: (Int, Int) -> Unit) {
     val messages = state.current?.messages.orEmpty()
     val listState = rememberLazyListState()
     val count = messages.size + if (state.generating) 1 else 0
@@ -188,7 +199,7 @@ private fun MessageList(state: UiState) {
         return
     }
     LazyColumn(Modifier.fillMaxSize(), state = listState, contentPadding = PaddingValues(12.dp)) {
-        items(messages) { m -> Bubble(m) }
+        itemsIndexed(messages) { i, m -> Bubble(m, onRate = { v -> onRate(i, v) }) }
         if (state.generating) {
             item {
                 Bubble(
@@ -201,7 +212,7 @@ private fun MessageList(state: UiState) {
 }
 
 @Composable
-private fun Bubble(m: ChatMessage, live: Boolean = false) {
+private fun Bubble(m: ChatMessage, live: Boolean = false, onRate: ((Int) -> Unit)? = null) {
     val mine = m.role == Role.USER
     var showThought by remember { mutableStateOf(live) }
     Row(
@@ -234,9 +245,16 @@ private fun Bubble(m: ChatMessage, live: Boolean = false) {
                 }
             }
             SelectionContainer { Text(m.text) }
-            if (!mine && m.charsPerSecond > 0) {
-                Text(Format.speed(m.charsPerSecond), style = MaterialTheme.typography.labelSmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant)
+            if (!mine && !live && !m.error) {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Text(Format.speed(m.charsPerSecond), style = MaterialTheme.typography.labelSmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.weight(1f, fill = false))
+                    if (onRate != null) {
+                        Spacer(Modifier.size(8.dp))
+                        RateButton("👍", selected = m.rating == 1) { onRate(1) }
+                        RateButton("👎", selected = m.rating == -1) { onRate(-1) }
+                    }
+                }
             }
         }
     }
@@ -291,4 +309,19 @@ private fun HistoryDialog(state: UiState, vm: MainViewModel, onDismiss: () -> Un
             dismissButton = { TextButton(onClick = { confirmDelete = null }) { Text("やめる") } },
         )
     }
+}
+
+/** 応答の評価ボタン。評価は「話し方の好み」を覚える手がかりになる。 */
+@Composable
+private fun RateButton(label: String, selected: Boolean, onClick: () -> Unit) {
+    Text(
+        label,
+        modifier = Modifier
+            .clickable(onClick = onClick)
+            .background(
+                if (selected) MaterialTheme.colorScheme.primary.copy(alpha = 0.25f) else androidx.compose.ui.graphics.Color.Transparent,
+                RoundedCornerShape(8.dp),
+            )
+            .padding(horizontal = 6.dp, vertical = 2.dp),
+    )
 }

@@ -42,6 +42,7 @@ class ChatStore(context: Context) {
                     put("createdAt", m.createdAt)
                     if (m.charsPerSecond > 0) put("cps", m.charsPerSecond)
                     if (m.error) put("error", true)
+                    if (m.rating != 0) put("rating", m.rating)
                 })
             }
         })
@@ -58,6 +59,7 @@ class ChatStore(context: Context) {
                 createdAt = m.optLong("createdAt", 0),
                 charsPerSecond = m.optDouble("cps", 0.0),
                 error = m.optBoolean("error", false),
+                rating = m.optInt("rating", 0),
             )
         }
         return ChatSession(

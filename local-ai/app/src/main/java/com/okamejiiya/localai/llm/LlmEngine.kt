@@ -110,6 +110,24 @@ class LlmEngine(private val cacheDir: File) {
 
     fun hasConversation(): Boolean = conversation != null
 
+    /**
+     * 会話とは別に 1 回だけ質問して答えを受け取る（記憶の書き出しなどに使う）。
+     * 端末によっては会話を同時に 1 つしか持てないため、今の会話は閉じる。呼んだ側で会話を作り直すこと。
+     */
+    suspend fun oneShot(prompt: String): String = withContext(Dispatchers.IO) {
+        lock.withLock {
+            val e = checkNotNull(engine) { "モデルが読み込まれていません" }
+            runCatching { conversation?.close() }
+            conversation = null
+            e.createConversation(
+                ConversationConfig(
+                    // 書き出しはぶれない方がよいので低めの温度
+                    samplerConfig = SamplerConfig(topK = 20, topP = 0.9, temperature = 0.3),
+                )
+            ).use { c -> c.sendMessage(prompt).toString() }
+        }
+    }
+
     /** 利用者の発言を送り、応答を少しずつ受け取る。 */
     fun send(text: String, thinking: Boolean): Flow<Chunk> {
         val c = checkNotNull(conversation) { "会話が始まっていません" }

@@ -11,6 +11,8 @@ data class ChatMessage(
     /** 応答の速さ（文字/秒）。モデルの応答にだけ入る。 */
     val charsPerSecond: Double = 0.0,
     val error: Boolean = false,
+    /** 利用者の評価。1 = 良い、-1 = 良くない、0 = なし。話し方の好みを学ぶのに使う。 */
+    val rating: Int = 0,
 )
 
 data class ChatSession(

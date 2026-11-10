@@ -5,6 +5,7 @@ import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.layout.padding
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Home
+import androidx.compose.material.icons.filled.Person
 import androidx.compose.material.icons.automirrored.filled.List
 import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material3.Icon
@@ -43,7 +44,7 @@ fun AppTheme(content: @Composable () -> Unit) {
     MaterialTheme(colorScheme = scheme, content = content)
 }
 
-private enum class Tab(val label: String) { CHAT("チャット"), MODELS("モデル"), SETTINGS("設定") }
+private enum class Tab(val label: String) { CHAT("チャット"), MEMORY("記憶"), MODELS("モデル"), SETTINGS("設定") }
 
 @Composable
 fun App(vm: MainViewModel) {
@@ -69,6 +70,7 @@ fun App(vm: MainViewModel) {
                                 Icon(
                                     when (t) {
                                         Tab.CHAT -> Icons.Filled.Home
+                                        Tab.MEMORY -> Icons.Filled.Person
                                         Tab.MODELS -> Icons.AutoMirrored.Filled.List
                                         Tab.SETTINGS -> Icons.Filled.Settings
                                     },
@@ -83,7 +85,8 @@ fun App(vm: MainViewModel) {
         ) { padding ->
             val m = Modifier.padding(padding)
             when (Tab.entries[tab]) {
-                Tab.CHAT -> ChatScreen(state, vm, onOpenModels = { tab = 1 }, contentPadding = padding)
+                Tab.CHAT -> ChatScreen(state, vm, onOpenModels = { tab = Tab.MODELS.ordinal }, contentPadding = padding)
+                Tab.MEMORY -> MemoryScreen(state, vm, modifier = m)
                 Tab.MODELS -> ModelsScreen(state, vm, modifier = m)
                 Tab.SETTINGS -> SettingsScreen(state, vm, modifier = m)
             }
