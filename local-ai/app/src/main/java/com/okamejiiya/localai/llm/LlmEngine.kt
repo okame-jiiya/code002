@@ -8,6 +8,7 @@ import com.google.ai.edge.litertlm.Engine
 import com.google.ai.edge.litertlm.EngineConfig
 import com.google.ai.edge.litertlm.Message
 import com.google.ai.edge.litertlm.SamplerConfig
+import com.google.ai.edge.litertlm.ToolProvider
 import com.okamejiiya.localai.data.AppSettings
 import com.okamejiiya.localai.data.BackendChoice
 import com.okamejiiya.localai.domain.ChatMessage
@@ -84,7 +85,11 @@ class LlmEngine(private val cacheDir: File) {
     /**
      * 新しい会話を始める。過去のやり取り（history）を渡すと、その続きとして話せる。
      */
-    suspend fun startConversation(settings: AppSettings, history: List<ChatMessage>) =
+    suspend fun startConversation(
+        settings: AppSettings,
+        history: List<ChatMessage>,
+        tools: List<ToolProvider> = emptyList(),
+    ) =
         withContext(Dispatchers.IO) {
             lock.withLock {
                 val e = checkNotNull(engine) { "モデルが読み込まれていません" }
@@ -98,6 +103,7 @@ class LlmEngine(private val cacheDir: File) {
                         systemInstruction = settings.systemPrompt.takeIf { it.isNotBlank() }
                             ?.let { Contents.of(it) },
                         initialMessages = initial,
+                        tools = tools,
                         samplerConfig = SamplerConfig(
                             topK = settings.topK,
                             topP = settings.topP.toDouble(),

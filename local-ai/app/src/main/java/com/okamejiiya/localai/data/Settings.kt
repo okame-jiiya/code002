@@ -16,6 +16,13 @@ data class AppSettings(
     val maxTokens: Int = 0,
     val thinking: Boolean = false,
     val systemPrompt: String = DEFAULT_SYSTEM_PROMPT,
+    /** 文字で聞いたときも返答を読み上げる。 */
+    val speakAllReplies: Boolean = false,
+    val speechRate: Float = 1.0f,
+    /** 音声会話で、読み上げが終わったら自動でまた聞き取る。 */
+    val handsFree: Boolean = true,
+    /** AI がカレンダーの道具を使えるようにする。 */
+    val calendarEnabled: Boolean = true,
 ) {
     companion object {
         const val DEFAULT_SYSTEM_PROMPT =
@@ -40,6 +47,10 @@ class SettingsStore(context: Context) {
             maxTokens = prefs.getInt("maxTokens", d.maxTokens),
             thinking = prefs.getBoolean("thinking", d.thinking),
             systemPrompt = prefs.getString("systemPrompt", d.systemPrompt) ?: d.systemPrompt,
+            speakAllReplies = prefs.getBoolean("speakAllReplies", d.speakAllReplies),
+            speechRate = prefs.getFloat("speechRate", d.speechRate),
+            handsFree = prefs.getBoolean("handsFree", d.handsFree),
+            calendarEnabled = prefs.getBoolean("calendarEnabled", d.calendarEnabled),
         )
     }
 
@@ -52,5 +63,9 @@ class SettingsStore(context: Context) {
         putInt("maxTokens", s.maxTokens)
         putBoolean("thinking", s.thinking)
         putString("systemPrompt", s.systemPrompt)
+        putBoolean("speakAllReplies", s.speakAllReplies)
+        putFloat("speechRate", s.speechRate)
+        putBoolean("handsFree", s.handsFree)
+        putBoolean("calendarEnabled", s.calendarEnabled)
     }
 }

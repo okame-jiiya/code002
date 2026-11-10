@@ -20,6 +20,8 @@ data class ModelSpec(
     val supportsAudio: Boolean = false,
     /** 思考モード（考えてから答える）に対応しているか。 */
     val supportsThinking: Boolean = false,
+    /** 道具（カレンダーなど）を呼び出せるか。 */
+    val supportsTools: Boolean = false,
     /** 入力＋出力の合計トークン数の既定値（KV キャッシュの大きさ）。 */
     val defaultMaxTokens: Int = 4096,
     /** true なら最初に GPU を試す。 */
@@ -50,6 +52,7 @@ object ModelCatalog {
             supportsImage = true,
             supportsAudio = true,
             supportsThinking = true,
+            supportsTools = true,
             defaultMaxTokens = 8192,
             license = "Apache 2.0",
         ),
@@ -64,6 +67,7 @@ object ModelCatalog {
             supportsImage = true,
             supportsAudio = true,
             supportsThinking = true,
+            supportsTools = true,
             defaultMaxTokens = 8192,
             license = "Apache 2.0",
         ),

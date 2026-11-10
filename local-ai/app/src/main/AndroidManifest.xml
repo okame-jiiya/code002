@@ -4,6 +4,21 @@
     <!-- モデルのダウンロードだけに使う。会話の内容は端末の外に出さない -->
     <uses-permission android:name="android.permission.INTERNET" />
     <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
+    <!-- 音声で話しかけるため -->
+    <uses-permission android:name="android.permission.RECORD_AUDIO" />
+    <!-- 端末のカレンダー（Google カレンダーと同期）の予定を確認・登録するため -->
+    <uses-permission android:name="android.permission.READ_CALENDAR" />
+    <uses-permission android:name="android.permission.WRITE_CALENDAR" />
+
+    <!-- Android 11 以降で音声認識と読み上げのサービスを見つけるため -->
+    <queries>
+        <intent>
+            <action android:name="android.speech.RecognitionService" />
+        </intent>
+        <intent>
+            <action android:name="android.intent.action.TTS_SERVICE" />
+        </intent>
+    </queries>
 
     <application
         android:allowBackup="false"

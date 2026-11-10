@@ -1,5 +1,9 @@
 package com.okamejiiya.localai.ui
 
+import android.Manifest
+import android.content.pm.PackageManager
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -10,6 +14,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.Button
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.MaterialTheme
@@ -25,6 +30,8 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalContext
+import androidx.core.content.ContextCompat
 import androidx.compose.ui.unit.dp
 import com.okamejiiya.localai.data.AppSettings
 import com.okamejiiya.localai.data.BackendChoice
@@ -37,6 +44,17 @@ fun SettingsScreen(state: UiState, vm: MainViewModel, modifier: Modifier = Modif
     var prompt by remember(s.systemPrompt) { mutableStateOf(s.systemPrompt) }
     var temp by remember(s.temperature) { mutableStateOf(s.temperature) }
     var tokens by remember(s.maxTokens) { mutableStateOf(s.maxTokens) }
+    var rate by remember(s.speechRate) { mutableStateOf(s.speechRate) }
+    val context = LocalContext.current
+    fun calendarGranted() = listOf(Manifest.permission.READ_CALENDAR, Manifest.permission.WRITE_CALENDAR).all {
+        ContextCompat.checkSelfPermission(context, it) == PackageManager.PERMISSION_GRANTED
+    }
+    var calGranted by remember { mutableStateOf(calendarGranted()) }
+    val calPermission = rememberLauncherForActivityResult(ActivityResultContracts.RequestMultiplePermissions()) {
+        calGranted = calendarGranted()
+        vm.onPermissionsChanged()
+        if (!calGranted) vm.toast("カレンダーの許可がないと予定を扱えません")
+    }
 
     Column(
         modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(16.dp),
@@ -100,6 +118,45 @@ fun SettingsScreen(state: UiState, vm: MainViewModel, modifier: Modifier = Modif
             style = MaterialTheme.typography.bodySmall)
         HorizontalDivider()
 
+        Text("音声", style = MaterialTheme.typography.titleMedium)
+        Text(
+            if (vm.onDeviceRecognition) "音声認識: 端末内（オフライン）で処理します" else
+                "音声認識: 端末内の日本語認識が見つかりません。Google の音声入力を使います（通信する場合があります）。" +
+                    "端末の設定 → システム → 言語 → 音声入力 で日本語のオフライン音声をダウンロードすると端末内で処理できます。",
+            style = MaterialTheme.typography.bodySmall,
+        )
+        SettingSwitch("ハンズフリー", "話し終わったら自動でまた聞き取ります。「終了」で止まります", s.handsFree) {
+            vm.updateSettings(s.copy(handsFree = it))
+        }
+        SettingSwitch("文字で聞いたときも読み上げる", "オフなら、マイクで話したときだけ声で答えます", s.speakAllReplies) {
+            vm.updateSettings(s.copy(speakAllReplies = it))
+        }
+        Text("読み上げの速さ: ${String.format(Locale.US, "%.1f", rate)}倍", style = MaterialTheme.typography.titleSmall)
+        Slider(
+            value = rate,
+            onValueChange = { rate = (it * 10).roundToInt() / 10f },
+            onValueChangeFinished = { vm.updateSettings(s.copy(speechRate = rate)) },
+            valueRange = 0.6f..2.0f,
+        )
+        HorizontalDivider()
+
+        Text("Googleカレンダー", style = MaterialTheme.typography.titleMedium)
+        Text(
+            "スマホに同期しているカレンダーの予定を確認・登録します（Gemma 4 のときだけ使えます）。" +
+                "登録は確認画面で「登録」を押したときだけ行います。",
+            style = MaterialTheme.typography.bodySmall,
+        )
+        if (!calGranted) {
+            Button(onClick = {
+                calPermission.launch(arrayOf(Manifest.permission.READ_CALENDAR, Manifest.permission.WRITE_CALENDAR))
+            }) { Text("カレンダーを許可する") }
+        } else {
+            SettingSwitch("AIにカレンダーを使わせる", "オフにすると予定を見たり登録したりしません", s.calendarEnabled) {
+                vm.updateSettings(s.copy(calendarEnabled = it))
+            }
+        }
+        HorizontalDivider()
+
         Text("AIへの基本の指示", style = MaterialTheme.typography.titleSmall)
         OutlinedTextField(
             value = prompt,
@@ -127,5 +184,16 @@ fun SettingsScreen(state: UiState, vm: MainViewModel, modifier: Modifier = Modif
             style = MaterialTheme.typography.bodySmall,
         )
         Spacer(Modifier.size(24.dp))
+    }
+}
+
+@Composable
+private fun SettingSwitch(title: String, note: String, checked: Boolean, onChange: (Boolean) -> Unit) {
+    Row(verticalAlignment = Alignment.CenterVertically) {
+        Column(Modifier.weight(1f)) {
+            Text(title, style = MaterialTheme.typography.titleSmall)
+            Text(note, style = MaterialTheme.typography.bodySmall)
+        }
+        Switch(checked = checked, onCheckedChange = onChange)
     }
 }

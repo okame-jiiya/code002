@@ -44,7 +44,13 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
+import android.Manifest
+import android.content.pm.PackageManager
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.ui.Alignment
+import androidx.compose.ui.platform.LocalContext
+import androidx.core.content.ContextCompat
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
@@ -66,6 +72,17 @@ fun ChatScreen(
 ) {
     var showHistory by remember { mutableStateOf(false) }
     var input by rememberSaveable { mutableStateOf("") }
+    val context = LocalContext.current
+    val micPermission = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { ok ->
+        if (ok) vm.toggleVoice() else vm.toast("マイクの許可がないと音声で話せません")
+    }
+    val onMic = {
+        if (ContextCompat.checkSelfPermission(context, Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED) {
+            vm.toggleVoice()
+        } else {
+            micPermission.launch(Manifest.permission.RECORD_AUDIO)
+        }
+    }
 
     Column(Modifier.fillMaxSize().padding(contentPadding).consumeWindowInsets(contentPadding).imePadding()) {
         // 上部: 会話名・モデルの状態・履歴/新規
@@ -128,6 +145,53 @@ fun ChatScreen(
             }
         }
 
+        // 予定の登録の確認
+        state.pendingEvent?.let {
+            Card(Modifier.fillMaxWidth().padding(horizontal = 8.dp)) {
+                Column(Modifier.padding(12.dp)) {
+                    Text("この予定をカレンダーに登録しますか？", style = MaterialTheme.typography.labelMedium)
+                    Text(state.pendingEventText, fontWeight = FontWeight.Bold)
+                    if (it.description.isNotBlank()) Text(it.description, style = MaterialTheme.typography.bodySmall)
+                    Row {
+                        Button(onClick = { vm.confirmEvent() }) { Text("登録") }
+                        Spacer(Modifier.size(8.dp))
+                        TextButton(onClick = { vm.cancelEvent() }) { Text("やめる") }
+                    }
+                    if (state.voiceActive) {
+                        Text("「はい」「やめて」と声でも答えられます", style = MaterialTheme.typography.labelSmall)
+                    }
+                }
+            }
+        }
+
+        // 音声会話中の表示
+        if (state.voiceActive) {
+            Row(
+                Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 4.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Text(
+                    when {
+                        state.listening -> "🎙 聞いています… " + state.heard
+                        state.generating -> "考えています…"
+                        state.speaking -> "🔊 話しています"
+                        else -> "音声会話中"
+                    },
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = MaterialTheme.colorScheme.primary,
+                    modifier = Modifier.weight(1f),
+                    maxLines = 2,
+                    overflow = TextOverflow.Ellipsis,
+                )
+                TextButton(onClick = { vm.stopVoice() }) { Text("終了") }
+            }
+        } else if (state.speaking) {
+            Row(Modifier.fillMaxWidth().padding(horizontal = 12.dp), verticalAlignment = Alignment.CenterVertically) {
+                Text("🔊 読み上げ中", modifier = Modifier.weight(1f), color = MaterialTheme.colorScheme.primary)
+                TextButton(onClick = { vm.stopSpeaking() }) { Text("止める") }
+            }
+        }
+
         // 入力欄
         Row(Modifier.fillMaxWidth().padding(8.dp), verticalAlignment = Alignment.Bottom) {
             OutlinedTextField(
@@ -137,6 +201,15 @@ fun ChatScreen(
                 placeholder = { Text("メッセージ（端末の中だけで処理されます）") },
             )
             Spacer(Modifier.size(8.dp))
+            if (input.isBlank() && !state.generating) {
+                FilledIconButton(
+                    onClick = onMic,
+                    enabled = state.engine is EngineState.Ready && !state.learning,
+                ) {
+                    Text(if (state.voiceActive) "■" else "🎙")
+                }
+                Spacer(Modifier.size(4.dp))
+            }
             if (state.generating) {
                 FilledIconButton(onClick = { vm.stop() }) {
                     Icon(Icons.Filled.Close, contentDescription = "停止")

@@ -5,12 +5,17 @@ import android.net.Uri
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import com.okamejiiya.localai.data.AppSettings
+import com.okamejiiya.localai.data.CalendarRepo
+import com.okamejiiya.localai.data.VoiceIO
 import com.okamejiiya.localai.data.ChatStore
 import com.okamejiiya.localai.data.MemoryStore
 import com.okamejiiya.localai.data.DownloadProgress
 import com.okamejiiya.localai.data.ModelStore
 import com.okamejiiya.localai.data.SettingsStore
+import com.okamejiiya.localai.domain.CalendarRules
 import com.okamejiiya.localai.domain.ChatMessage
+import com.okamejiiya.localai.domain.EventDraft
+import com.okamejiiya.localai.domain.SentenceSplitter
 import com.okamejiiya.localai.domain.ChatRules
 import com.okamejiiya.localai.domain.ChatSession
 import com.okamejiiya.localai.domain.Format
@@ -21,7 +26,9 @@ import com.okamejiiya.localai.domain.ModelCatalog
 import com.okamejiiya.localai.domain.ModelSpec
 import com.okamejiiya.localai.domain.ModelUrls
 import com.okamejiiya.localai.domain.Role
+import com.okamejiiya.localai.llm.CalendarTools
 import com.okamejiiya.localai.llm.LlmEngine
+import com.google.ai.edge.litertlm.ToolProvider
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
@@ -34,6 +41,8 @@ import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import java.io.File
+import java.time.ZoneId
+import java.time.ZonedDateTime
 import java.util.UUID
 
 data class ModelRow(
@@ -67,13 +76,29 @@ data class UiState(
     val memory: MemoryState = MemoryState(),
     /** 会話から覚えることを書き出している最中。 */
     val learning: Boolean = false,
+    /** AI が登録しようとしている予定（確認待ち）。 */
+    val pendingEvent: EventDraft? = null,
+    val pendingEventText: String = "",
+    /** 音声会話中（マイクを押してから止めるまで）。 */
+    val voiceActive: Boolean = false,
+    val listening: Boolean = false,
+    val heard: String = "",
+    val speaking: Boolean = false,
 )
 
-class MainViewModel(app: Application) : AndroidViewModel(app) {
+class MainViewModel(app: Application) : AndroidViewModel(app), VoiceIO.Listener {
     private val settingsStore = SettingsStore(app)
     private val chatStore = ChatStore(app)
     private val modelStore = ModelStore(app)
     private val memoryStore = MemoryStore(app)
+    private val calendarRepo = CalendarRepo(app)
+    private val calendarTools = CalendarTools(calendarRepo) { draft ->
+        // 道具はモデルの処理スレッドから呼ばれる。状態の更新だけ行う
+        _state.update {
+            it.copy(pendingEvent = draft, pendingEventText = CalendarRules.describe(draft, ZoneId.systemDefault()))
+        }
+    }
+    private val voice = VoiceIO(app, this)
     private val engine = LlmEngine(File(app.cacheDir, "litertlm").apply { mkdirs() })
 
     private val _state = MutableStateFlow(UiState(settings = settingsStore.load()))
@@ -246,8 +271,153 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         val q = query ?: current?.messages.orEmpty().filter { it.role == Role.USER }
             .takeLast(3).joinToString(" ") { it.text }
         val related = MemoryRules.relevantSummaries(memory, q, current?.id)
-        val prompt = MemoryRules.buildSystemPrompt(s.systemPrompt, memory, related)
-        engine.startConversation(s.copy(systemPrompt = prompt), history)
+        val prompt = MemoryRules.buildSystemPrompt(basePrompt(), memory, related)
+        engine.startConversation(s.copy(systemPrompt = prompt), history, tools())
+    }
+
+    /** 基本の指示＋現在日時＋道具の使い方。 */
+    private fun basePrompt(): String {
+        val s = _state.value.settings
+        return buildString {
+            append(s.systemPrompt.trim())
+            append("\n")
+            append(CalendarRules.nowText(ZonedDateTime.now()))
+            if (tools().isNotEmpty()) {
+                append("\n予定の確認や登録を頼まれたら、カレンダーの道具を使ってください。")
+                append("日付は現在の日時をもとに YYYY-MM-DD に直して渡してください。")
+            }
+        }
+    }
+
+    /** 今のモデルと設定で使える道具。 */
+    private fun tools(): List<ToolProvider> {
+        val spec = activeSpec() ?: return emptyList()
+        val s = _state.value.settings
+        return if (spec.supportsTools && s.calendarEnabled && calendarRepo.canRead()) calendarTools.providers() else emptyList()
+    }
+
+    /** 許可が変わったら、道具の有無を反映して会話を作り直す。 */
+    fun onPermissionsChanged() {
+        if (_state.value.engine is EngineState.Ready && !_state.value.generating) {
+            viewModelScope.launch { runCatching { restartConversation() } }
+        }
+    }
+
+    // ---------------- カレンダー ----------------
+
+    fun confirmEvent() {
+        val d = _state.value.pendingEvent ?: return
+        val result = runCatching {
+            val cal = calendarRepo.writableCalendars().firstOrNull()
+                ?: error("書き込めるカレンダーが見つかりません")
+            calendarRepo.insert(d, cal.id)
+            cal
+        }
+        val text = result.fold(
+            onSuccess = { "予定を登録しました（${it.name.ifEmpty { it.account }}）: ${_state.value.pendingEventText}" },
+            onFailure = { "予定を登録できませんでした: ${it.message}" },
+        )
+        _state.update { it.copy(pendingEvent = null, pendingEventText = "") }
+        addNote(text, error = result.isFailure)
+        if (_state.value.voiceActive) voice.speak(if (result.isSuccess) "登録しました" else "登録できませんでした")
+    }
+
+    fun cancelEvent() {
+        if (_state.value.pendingEvent == null) return
+        _state.update { it.copy(pendingEvent = null, pendingEventText = "") }
+        addNote("予定の登録をやめました", error = false)
+        if (_state.value.voiceActive) voice.speak("やめました")
+    }
+
+    /** 会話にアプリからのお知らせを 1 行足す（モデルへの履歴にも残る）。 */
+    private fun addNote(text: String, error: Boolean) {
+        val cur = _state.value.current ?: return toast(text)
+        val updated = cur.copy(
+            messages = cur.messages + ChatMessage(Role.MODEL, text, createdAt = System.currentTimeMillis(), error = error),
+            updatedAt = System.currentTimeMillis(),
+        )
+        saveSession(updated)
+        _state.update { it.copy(current = updated) }
+    }
+
+    // ---------------- 音声 ----------------
+
+    /** マイクボタン。音声会話を始める／止める。 */
+    fun toggleVoice() {
+        if (_state.value.voiceActive) {
+            stopVoice()
+            return
+        }
+        if (!voice.recognitionAvailable) {
+            toast("この端末では音声認識を使えません")
+            return
+        }
+        voice.speechRate = _state.value.settings.speechRate
+        _state.update { it.copy(voiceActive = true, heard = "") }
+        voice.startListening()
+    }
+
+    fun stopVoice() {
+        voice.cancelListening()
+        voice.stopSpeaking()
+        _state.update { it.copy(voiceActive = false, listening = false, speaking = false, heard = "") }
+    }
+
+    /** 読み上げだけ止める。 */
+    fun stopSpeaking() {
+        voice.stopSpeaking()
+        _state.update { it.copy(speaking = false) }
+    }
+
+    val onDeviceRecognition: Boolean get() = voice.onDeviceRecognition
+
+    override fun onListening(active: Boolean) = onMain { _state.update { it.copy(listening = active) } }
+
+    override fun onPartial(text: String) = onMain { _state.update { it.copy(heard = text) } }
+
+    override fun onFinal(text: String) = onMain {
+        _state.update { it.copy(heard = "") }
+        val pending = _state.value.pendingEvent
+        when {
+            pending != null && Regex("^(はい|登録|お願い|オーケー|OK|いいよ)").containsMatchIn(text.trim()) -> {
+                confirmEvent()
+                relisten()
+            }
+            pending != null && Regex("(いいえ|やめ|キャンセル|取り消)").containsMatchIn(text) -> {
+                cancelEvent()
+                relisten()
+            }
+            else -> send(text, fromVoice = true)
+        }
+    }
+
+    override fun onError(message: String) = onMain {
+        if (_state.value.voiceActive) {
+            toast(message)
+            _state.update { it.copy(voiceActive = false, heard = "") }
+        }
+    }
+
+    override fun onSpeakingDone() = onMain {
+        _state.update { it.copy(speaking = false) }
+        relisten()
+    }
+
+    /** ハンズフリーなら、話し終わったあとにまた聞き取る。 */
+    private fun relisten() {
+        val st = _state.value
+        if (st.voiceActive && st.settings.handsFree && !st.generating && !st.listening) {
+            viewModelScope.launch {
+                delay(300)
+                if (_state.value.voiceActive && !_state.value.listening && !_state.value.generating) voice.startListening()
+            }
+        } else if (st.voiceActive && !st.settings.handsFree && !st.generating) {
+            _state.update { it.copy(voiceActive = false) }
+        }
+    }
+
+    private fun onMain(block: () -> Unit) {
+        viewModelScope.launch(Dispatchers.Main) { block() }
     }
 
     // ---------------- 記憶 ----------------
@@ -366,7 +536,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         val needsReload = old.activeModelId != new.activeModelId || old.backend != new.backend ||
             old.maxTokens != new.maxTokens
         val needsNewConversation = old.systemPrompt != new.systemPrompt || old.temperature != new.temperature ||
-            old.topK != new.topK || old.topP != new.topP
+            old.topK != new.topK || old.topP != new.topP || old.calendarEnabled != new.calendarEnabled
         when {
             needsReload -> ensureLoaded()
             needsNewConversation && _state.value.engine is EngineState.Ready ->
@@ -416,7 +586,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         }
     }
 
-    fun send(text: String) {
+    fun send(text: String, fromVoice: Boolean = false) {
         val trimmed = text.trim()
         if (trimmed.isEmpty() || _state.value.generating || _state.value.learning) return
         if (_state.value.engine !is EngineState.Ready || !engine.hasConversation()) {
@@ -439,6 +609,13 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         _state.update { it.copy(current = withUser, generating = true, partial = "", partialThought = "") }
 
         val thinking = _state.value.settings.thinking && activeSpec()?.supportsThinking == true
+        val speak = fromVoice || _state.value.settings.speakAllReplies
+        val splitter = SentenceSplitter()
+        if (speak) {
+            voice.speechRate = _state.value.settings.speechRate
+            voice.beginReply()
+            _state.update { it.copy(speaking = true) }
+        }
         generation = viewModelScope.launch {
             val started = System.currentTimeMillis()
             val answer = StringBuilder()
@@ -452,20 +629,25 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
                     val related = MemoryRules.relevantSummaries(mem, trimmed, withUser.id)
                     if (related.isNotEmpty()) {
                         engine.startConversation(
-                            s.copy(systemPrompt = MemoryRules.buildSystemPrompt(s.systemPrompt, mem, related)),
+                            s.copy(systemPrompt = MemoryRules.buildSystemPrompt(basePrompt(), mem, related)),
                             emptyList(),
+                            tools(),
                         )
                     }
                 }
                 engine.send(trimmed, thinking).collect { chunk ->
                     answer.append(chunk.text)
                     thought.append(chunk.thought)
+                    if (speak) splitter.push(chunk.text).forEach { voice.speak(it) }
                     _state.update { it.copy(partial = answer.toString(), partialThought = thought.toString()) }
                 }
             } catch (e: CancellationException) {
                 // 停止ボタン。ここまでの応答を残す
             } catch (t: Throwable) {
                 failure = t
+            }
+            if (speak) {
+                if (failure == null) splitter.flush().forEach { voice.speak(it) } else voice.speak("エラーになりました")
             }
             val elapsed = (System.currentTimeMillis() - started).coerceAtLeast(1)
             val reply = if (failure != null) {
@@ -491,6 +673,8 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
                 val shown = if (it.current?.id == done.id) done else it.current
                 it.copy(current = shown, generating = false, partial = "", partialThought = "")
             }
+            // 読み上げが終わったら（ハンズフリーなら）また聞き取る
+            if (speak) voice.endReply()
         }
     }
 
@@ -507,6 +691,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
     }
 
     fun stop() {
+        voice.stopSpeaking()
         if (!_state.value.generating) return
         engine.stop()
         generation?.cancel()
@@ -523,6 +708,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
     fun messageShown() = _state.update { it.copy(message = null) }
 
     override fun onCleared() {
+        voice.release()
         engine.stop()
         // ViewModel が破棄されたらモデルのメモリを解放する
         kotlinx.coroutines.runBlocking { engine.release() }
