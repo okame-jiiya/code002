@@ -1,6 +1,13 @@
 package com.okamejiiya.localai.ui
 
 import androidx.compose.foundation.background
+import androidx.compose.ui.text.AnnotatedString
+import androidx.compose.ui.text.LinkAnnotation
+import androidx.compose.ui.text.SpanStyle
+import androidx.compose.ui.text.TextLinkStyles
+import androidx.compose.ui.text.buildAnnotatedString
+import androidx.compose.ui.text.style.TextDecoration
+import com.okamejiiya.localai.domain.LinkText
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.runtime.produceState
@@ -96,6 +103,13 @@ fun ChatScreen(
         }
     }
 
+    // 音声認識の部品を先に作っておき、マイクを押してからの待ちを短くする
+    LaunchedEffect(state.settings.cloudRecognition) {
+        if (ContextCompat.checkSelfPermission(context, Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED) {
+            vm.warmUpVoice()
+        }
+    }
+
     Column(Modifier.fillMaxSize().padding(contentPadding).consumeWindowInsets(contentPadding).imePadding()) {
         // 上部: 会話名・モデルの状態・履歴/新規
         Row(
@@ -184,7 +198,8 @@ fun ChatScreen(
             ) {
                 Text(
                     when {
-                        state.listening -> "🎙 聞いています… " + state.heard
+                        state.listening && !state.micReady && state.heard.isEmpty() -> "🎙 準備中…"
+                        state.listening -> "🎙 どうぞ… " + state.heard
                         state.generating -> "考えています…"
                         state.speaking -> "🔊 話しています"
                         else -> "音声会話中"
@@ -340,7 +355,7 @@ private fun Bubble(
             if (live && status.isNotEmpty()) {
                 Text(status, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.primary)
             }
-            SelectionContainer { Text(m.text) }
+            SelectionContainer { Text(linked(m.text)) }
             if (m.photos.isNotEmpty()) PhotoStrip(m.photos, photoUri)
             if (!mine && !live && !m.error) {
                 Row(verticalAlignment = Alignment.CenterVertically) {
@@ -455,6 +470,23 @@ private fun PhotoStrip(ids: List<Long>, photoUri: (Long) -> Uri) {
                 } else {
                     Text("🖼", style = MaterialTheme.typography.titleLarge)
                 }
+            }
+        }
+    }
+}
+
+/** 文中の URL をタップでブラウザが開くリンクにする。 */
+@Composable
+private fun linked(text: String): AnnotatedString {
+    val color = MaterialTheme.colorScheme.primary
+    return remember(text, color) {
+        val ranges = LinkText.find(text)
+        if (ranges.isEmpty()) return@remember AnnotatedString(text)
+        buildAnnotatedString {
+            append(text)
+            val style = TextLinkStyles(SpanStyle(color = color, textDecoration = TextDecoration.Underline))
+            ranges.forEach { r ->
+                addLink(LinkAnnotation.Url(text.substring(r), style), r.first, r.last + 1)
             }
         }
     }

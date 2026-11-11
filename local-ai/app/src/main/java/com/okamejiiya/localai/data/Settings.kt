@@ -30,6 +30,10 @@ data class AppSettings(
     val braveApiKey: String = "",
     /** AI が端末の写真を探せるようにする。 */
     val photoSearchEnabled: Boolean = true,
+    /** 地名を言わずに天気を聞いたときの地域。 */
+    val homeArea: String = "",
+    /** true = Google の音声認識（高精度・通信あり）、false = 端末内（オフライン）を優先。 */
+    val cloudRecognition: Boolean = false,
 ) {
     companion object {
         const val DEFAULT_SYSTEM_PROMPT =
@@ -62,6 +66,8 @@ class SettingsStore(context: Context) {
                 .getOrDefault(d.searchProvider),
             braveApiKey = prefs.getString("braveApiKey", d.braveApiKey) ?: "",
             photoSearchEnabled = prefs.getBoolean("photoSearchEnabled", d.photoSearchEnabled),
+            homeArea = prefs.getString("homeArea", d.homeArea) ?: "",
+            cloudRecognition = prefs.getBoolean("cloudRecognition", d.cloudRecognition),
         )
     }
 
@@ -81,5 +87,7 @@ class SettingsStore(context: Context) {
         putString("searchProvider", s.searchProvider.name)
         putString("braveApiKey", s.braveApiKey.trim())
         putBoolean("photoSearchEnabled", s.photoSearchEnabled)
+        putString("homeArea", s.homeArea.trim())
+        putBoolean("cloudRecognition", s.cloudRecognition)
     }
 }

@@ -102,6 +102,8 @@ data class UiState(
     /** 音声会話中（マイクを押してから止めるまで）。 */
     val voiceActive: Boolean = false,
     val listening: Boolean = false,
+    /** マイクの準備ができて話してよい状態。 */
+    val micReady: Boolean = false,
     val heard: String = "",
     val speaking: Boolean = false,
     /** 生成中に AI が使っている道具（「検索中: 〜」など）。 */
@@ -127,6 +129,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app), VoiceIO.Listener 
         webClient,
         provider = { _state.value.settings.searchProvider },
         braveKey = { _state.value.settings.braveApiKey },
+        homeArea = { _state.value.settings.homeArea },
         onActivity = ::showToolActivity,
     )
 
@@ -330,7 +333,10 @@ class MainViewModel(app: Application) : AndroidViewModel(app), VoiceIO.Listener 
             }
             if (Tool.SEARCH in t) {
                 append("\n最新の情報や、自分の知識では確かでないことは search_web で調べてから答えてください。")
-                append("調べた内容を使ったら、最後に出典の URL を示してください。")
+                append("天気は get_weather で調べてください。")
+                append("調べた内容から具体的な答え（数値・日時・名前など）を書き、リンクを示すだけで終わらないでください。")
+                append("使った情報の出典 URL は最後に示してください。")
+                if (s.homeArea.isNotBlank()) append("利用者の地域は「${s.homeArea}」です。")
             }
             if (Tool.PHOTOS in t) {
                 append("\n利用者の写真を探すよう頼まれたら search_photos を使ってください。")
@@ -525,6 +531,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app), VoiceIO.Listener 
             return
         }
         voice.speechRate = _state.value.settings.speechRate
+        voice.preferCloud = _state.value.settings.cloudRecognition
         _state.update { it.copy(voiceActive = true, heard = "") }
         voice.startListening()
     }
@@ -543,7 +550,15 @@ class MainViewModel(app: Application) : AndroidViewModel(app), VoiceIO.Listener 
 
     val onDeviceRecognition: Boolean get() = voice.onDeviceRecognition
 
-    override fun onListening(active: Boolean) = onMain { _state.update { it.copy(listening = active) } }
+    override fun onListening(active: Boolean) = onMain { _state.update { it.copy(listening = active, micReady = false) } }
+
+    override fun onReady() = onMain { _state.update { it.copy(micReady = true) } }
+
+    /** チャット画面を開いたら、音声認識を先に用意しておく。 */
+    fun warmUpVoice() {
+        voice.preferCloud = _state.value.settings.cloudRecognition
+        runCatching { voice.warmUp() }
+    }
 
     override fun onPartial(text: String) = onMain { _state.update { it.copy(heard = text) } }
 
@@ -709,7 +724,8 @@ class MainViewModel(app: Application) : AndroidViewModel(app), VoiceIO.Listener 
             old.maxTokens != new.maxTokens
         val needsNewConversation = old.systemPrompt != new.systemPrompt || old.temperature != new.temperature ||
             old.topK != new.topK || old.topP != new.topP || old.calendarEnabled != new.calendarEnabled ||
-            old.searchProvider != new.searchProvider || old.photoSearchEnabled != new.photoSearchEnabled
+            old.searchProvider != new.searchProvider || old.photoSearchEnabled != new.photoSearchEnabled ||
+            old.homeArea != new.homeArea
         when {
             needsReload -> ensureLoaded()
             needsNewConversation && _state.value.engine is EngineState.Ready ->

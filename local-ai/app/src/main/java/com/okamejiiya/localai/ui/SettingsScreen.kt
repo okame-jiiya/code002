@@ -63,6 +63,7 @@ fun SettingsScreen(state: UiState, vm: MainViewModel, modifier: Modifier = Modif
     }
 
     var braveKey by remember(s.braveApiKey) { mutableStateOf(s.braveApiKey) }
+    var homeArea by remember(s.homeArea) { mutableStateOf(s.homeArea) }
     val photo = state.photo
     val photoPermission = rememberLauncherForActivityResult(ActivityResultContracts.RequestMultiplePermissions()) {
         vm.onPermissionsChanged()
@@ -144,6 +145,12 @@ fun SettingsScreen(state: UiState, vm: MainViewModel, modifier: Modifier = Modif
         SettingSwitch("文字で聞いたときも読み上げる", "オフなら、マイクで話したときだけ声で答えます", s.speakAllReplies) {
             vm.updateSettings(s.copy(speakAllReplies = it))
         }
+        SettingSwitch(
+            "高精度の音声認識（通信あり）",
+            "オンにすると Google の音声認識を使います。精度は上がりますが、声がGoogleに送られます。" +
+                "オフなら端末内で認識します" + if (vm.onDeviceRecognition) "" else "（この端末では端末内の日本語認識が見つからないため、オフでも通信します）",
+            s.cloudRecognition,
+        ) { vm.updateSettings(s.copy(cloudRecognition = it)) }
         Text("読み上げの速さ: ${String.format(Locale.US, "%.1f", rate)}倍", style = MaterialTheme.typography.titleSmall)
         Slider(
             value = rate,
@@ -208,6 +215,20 @@ fun SettingsScreen(state: UiState, vm: MainViewModel, modifier: Modifier = Modif
                 TextButton(onClick = { vm.updateSettings(s.copy(braveApiKey = braveKey)) }) { Text("キーを保存") }
             }
         }
+        OutlinedTextField(
+            value = homeArea,
+            onValueChange = { homeArea = it },
+            label = { Text("天気の地域（例: 横浜市）") },
+            singleLine = true,
+            modifier = Modifier.fillMaxWidth(),
+        )
+        if (homeArea.trim() != s.homeArea) {
+            TextButton(onClick = { vm.updateSettings(s.copy(homeArea = homeArea.trim())) }) { Text("地域を保存") }
+        }
+        Text(
+            "天気は Open-Meteo（APIキー不要）から予報の数値を取ってきます。地名を言わずに「明日の天気は？」と聞くと、この地域で調べます。",
+            style = MaterialTheme.typography.bodySmall,
+        )
         HorizontalDivider()
 
         Text("写真検索", style = MaterialTheme.typography.titleMedium)

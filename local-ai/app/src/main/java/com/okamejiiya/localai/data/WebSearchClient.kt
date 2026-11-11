@@ -3,7 +3,12 @@ package com.okamejiiya.localai.data
 import com.okamejiiya.localai.domain.SearchHit
 import com.okamejiiya.localai.domain.SearchProvider
 import com.okamejiiya.localai.domain.WebSearchRules
+import com.okamejiiya.localai.domain.WeatherDay
+import com.okamejiiya.localai.domain.WeatherNow
+import com.okamejiiya.localai.domain.WeatherRules
+import org.json.JSONArray
 import org.json.JSONObject
+import java.time.LocalDate
 import org.jsoup.Jsoup
 import java.io.IOException
 import java.net.HttpURLConnection
@@ -76,10 +81,70 @@ class WebSearchClient {
         }.take(WebSearchRules.MAX_HITS)
     }
 
+    /**
+     * 上位の結果のページを先に読んでおく（説明文だけでは答えにならないことが多いため）。
+     * 読めたページの本文を、結果の番号つきで返す。
+     */
+    fun readTop(hits: List<SearchHit>, count: Int = 2, maxChars: Int = 1500): String = buildString {
+        hits.withIndex().take(count + 2).asSequence()
+            .mapNotNull { (i, h) ->
+                runCatching { readPage(h.url, timeoutMs = 6_000) }.getOrNull()
+                    ?.takeIf { it.second.length > 200 }
+                    ?.let { i to it.second.take(maxChars) }
+            }
+            .take(count)
+            .forEach { (i, text) -> appendLine("[${i + 1}] の本文（抜粋）: $text") }
+    }
+
+    /**
+     * 天気予報（Open-Meteo。APIキー不要、非商用は無料）。地名から緯度経度を探して予報を取る。
+     * @param days 1〜7 日分
+     */
+    fun weather(place: String?, placeEnglish: String?, days: Int): String {
+        val candidates = WeatherRules.placeCandidates(place, placeEnglish)
+        require(candidates.isNotEmpty()) { "地名がありません" }
+        var found: JSONObject? = null
+        for (c in candidates) {
+            val url = "https://geocoding-api.open-meteo.com/v1/search?count=1&language=ja&format=json&name=" +
+                URLEncoder.encode(c, "UTF-8")
+            found = JSONObject(readText(open(url))).optJSONArray("results")?.optJSONObject(0)
+            if (found != null) break
+        }
+        val geo = found ?: error("「${place ?: placeEnglish}」の場所が見つかりませんでした")
+        val label = listOf(geo.optString("admin1"), geo.optString("name")).filter { it.isNotBlank() }.distinct()
+            .joinToString(" ")
+        val n = days.coerceIn(1, 7)
+        val url = "https://api.open-meteo.com/v1/forecast?latitude=${geo.getDouble("latitude")}" +
+            "&longitude=${geo.getDouble("longitude")}" +
+            "&current=temperature_2m,weather_code,relative_humidity_2m,wind_speed_10m" +
+            "&daily=weather_code,temperature_2m_max,temperature_2m_min,precipitation_probability_max" +
+            "&timezone=auto&forecast_days=$n"
+        val json = JSONObject(readText(open(url)))
+        val now = json.optJSONObject("current")?.let {
+            WeatherNow(it.num("temperature_2m"), it.num("weather_code")?.toInt(),
+                it.num("relative_humidity_2m")?.toInt(), it.num("wind_speed_10m"))
+        }
+        val daily = json.optJSONObject("daily")
+        val dates = daily?.optJSONArray("time") ?: JSONArray()
+        val list = (0 until dates.length()).map { i ->
+            WeatherDay(
+                LocalDate.parse(dates.getString(i)),
+                daily!!.optJSONArray("weather_code").at(i)?.toInt(),
+                daily.optJSONArray("temperature_2m_max").at(i),
+                daily.optJSONArray("temperature_2m_min").at(i),
+                daily.optJSONArray("precipitation_probability_max").at(i)?.toInt(),
+            )
+        }
+        return WeatherRules.forModel(label, now, list)
+    }
+
+    private fun JSONObject.num(key: String): Double? = if (has(key) && !isNull(key)) optDouble(key) else null
+    private fun JSONArray?.at(i: Int): Double? = if (this == null || i >= length() || isNull(i)) null else optDouble(i)
+
     /** ページを取ってきて本文らしい文字だけ返す。 */
-    fun readPage(url: String): Pair<String, String> {
+    fun readPage(url: String, timeoutMs: Int = 15_000): Pair<String, String> {
         require(WebSearchRules.isFetchable(url)) { "読めない URL です" }
-        val conn = open(url.trim())
+        val conn = open(url.trim()).apply { readTimeout = timeoutMs; connectTimeout = minOf(connectTimeout, timeoutMs) }
         val type = conn.contentType.orEmpty()
         if (type.isNotEmpty() && !type.contains("html") && !type.contains("text")) {
             conn.disconnect()

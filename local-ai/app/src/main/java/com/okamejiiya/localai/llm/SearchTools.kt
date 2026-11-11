@@ -24,9 +24,38 @@ class SearchTools(
     private val client: WebSearchClient,
     private val provider: () -> SearchProvider,
     private val braveKey: () -> String,
+    private val homeArea: () -> String,
     private val onActivity: (String) -> Unit,
 ) {
-    fun providers(): List<ToolProvider> = listOf(tool(SearchWeb()), tool(ReadPage()))
+    fun providers(): List<ToolProvider> = listOf(tool(SearchWeb()), tool(ReadPage()), tool(Weather()))
+
+    private inner class Weather : OpenApiTool {
+        override fun getToolDescriptionJsonString() = """
+            {"name":"get_weather",
+             "description":"天気予報を調べる（今日から最大7日）。天気・気温・雨・傘について聞かれたら search_web ではなくこれを使う。",
+             "parameters":{"type":"object","properties":{
+               "location":{"type":"string","description":"地名（例: 札幌、横浜市、渋谷区）。言われていなければ空にする"},
+               "location_en":{"type":"string","description":"地名のローマ字（例: Sapporo, Yokohama, Shibuya）"},
+               "days":{"type":"integer","description":"何日分。1〜7。省略すると3"}
+             }}}
+        """.trimIndent()
+
+        override fun execute(paramsJsonString: String): String {
+            val p = params(paramsJsonString)
+            val loc = p.str("location")
+            val en = p.str("location_en")
+            val home = homeArea()
+            val place = if (loc == null && en == null) home.takeIf { it.isNotBlank() } else loc
+            if (place == null && en == null) {
+                return "地名が分かりません。利用者にどこの天気か聞いてください（設定の「天気の地域」で既定の地域を決められます）。"
+            }
+            onActivity("☀ 天気を調べています")
+            val days = if (p.has("days")) p.optInt("days", 3) else 3
+            return runCatching { client.weather(place, en, days) }.getOrElse {
+                "天気を取得できませんでした: ${it.message}。search_web で調べ直してください。"
+            }
+        }
+    }
 
     private inner class SearchWeb : OpenApiTool {
         override fun getToolDescriptionJsonString() = """
@@ -41,7 +70,11 @@ class SearchTools(
             val q = params(paramsJsonString).str("query") ?: return "検索する言葉を query に入れてください。"
             onActivity("🔎 検索中: $q")
             return runCatching { client.search(q, provider(), braveKey()) }.fold(
-                onSuccess = { WebSearchRules.forModel(q, it.hits, it.via) },
+                onSuccess = {
+                    onActivity("📄 上位のページを読んでいます")
+                    val pages = runCatching { client.readTop(it.hits) }.getOrDefault("")
+                    WebSearchRules.forModel(q, it.hits, it.via) + if (pages.isNotBlank()) "\n\n$pages" else ""
+                },
                 onFailure = { "検索できませんでした: ${it.message}。利用者にそのことを伝え、分かる範囲で答えてください。" },
             )
         }

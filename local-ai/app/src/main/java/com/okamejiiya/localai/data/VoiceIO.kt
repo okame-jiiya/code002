@@ -23,6 +23,8 @@ class VoiceIO(
 ) {
     interface Listener {
         fun onListening(active: Boolean)
+        /** マイクの準備ができ、話してよい状態になった。 */
+        fun onReady() {}
         fun onPartial(text: String)
         fun onFinal(text: String)
         fun onError(message: String)
@@ -38,6 +40,20 @@ class VoiceIO(
     private var counter = 0
     var speechRate: Float = 1.0f
 
+    /** true なら Google の音声認識（高精度・通信あり）を使う。変えたら次の聞き取りから反映。 */
+    var preferCloud: Boolean = false
+        set(value) {
+            if (field != value) {
+                field = value
+                recognizer?.destroy()
+                recognizer = null
+            }
+        }
+
+    private val tone by lazy {
+        runCatching { android.media.ToneGenerator(android.media.AudioManager.STREAM_MUSIC, 60) }.getOrNull()
+    }
+
     /** 端末内（オフライン）の音声認識が使えるか。 */
     val onDeviceRecognition: Boolean
         get() = Build.VERSION.SDK_INT >= Build.VERSION_CODES.S &&
@@ -47,6 +63,11 @@ class VoiceIO(
 
     // ---------------- 聞き取り ----------------
 
+    /** 認識の部品を先に作っておく（マイクを押してから話せるまでを短くする）。 */
+    fun warmUp() {
+        if (recognizer == null && recognitionAvailable) recognizer = createRecognizer()
+    }
+
     fun startListening() {
         stopSpeaking()
         val r = recognizer ?: createRecognizer().also { recognizer = it }
@@ -54,9 +75,11 @@ class VoiceIO(
             putExtra(RecognizerIntent.EXTRA_LANGUAGE_MODEL, RecognizerIntent.LANGUAGE_MODEL_FREE_FORM)
             putExtra(RecognizerIntent.EXTRA_LANGUAGE, "ja-JP")
             putExtra(RecognizerIntent.EXTRA_PARTIAL_RESULTS, true)
-            putExtra(RecognizerIntent.EXTRA_PREFER_OFFLINE, true)
-            // 話し終わりの判定を少しゆっくりめに
-            putExtra(RecognizerIntent.EXTRA_SPEECH_INPUT_COMPLETE_SILENCE_LENGTH_MILLIS, 1500L)
+            putExtra(RecognizerIntent.EXTRA_PREFER_OFFLINE, !preferCloud)
+            putExtra(RecognizerIntent.EXTRA_MAX_RESULTS, 1)
+            // 話し終わりを早めに判定して、返事までを短くする
+            putExtra(RecognizerIntent.EXTRA_SPEECH_INPUT_COMPLETE_SILENCE_LENGTH_MILLIS, 900L)
+            putExtra(RecognizerIntent.EXTRA_SPEECH_INPUT_POSSIBLY_COMPLETE_SILENCE_LENGTH_MILLIS, 700L)
         }
         r.startListening(intent)
         listener.onListening(true)
@@ -72,13 +95,17 @@ class VoiceIO(
     }
 
     private fun createRecognizer(): SpeechRecognizer {
-        val r = if (onDeviceRecognition) {
+        val r = if (onDeviceRecognition && !preferCloud) {
             SpeechRecognizer.createOnDeviceSpeechRecognizer(context)
         } else {
             SpeechRecognizer.createSpeechRecognizer(context)
         }
         r.setRecognitionListener(object : RecognitionListener {
-            override fun onReadyForSpeech(params: Bundle?) {}
+            override fun onReadyForSpeech(params: Bundle?) {
+                // 「話してよい」合図の短い音
+                tone?.startTone(android.media.ToneGenerator.TONE_PROP_BEEP, 80)
+                listener.onReady()
+            }
             override fun onBeginningOfSpeech() {}
             override fun onRmsChanged(rmsdB: Float) {}
             override fun onBufferReceived(buffer: ByteArray?) {}
@@ -190,6 +217,7 @@ class VoiceIO(
         stopSpeaking()
         recognizer?.destroy()
         recognizer = null
+        tone?.release()
         tts?.shutdown()
         tts = null
         ttsReady = false
