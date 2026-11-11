@@ -129,7 +129,9 @@ fun ChatScreen(
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
             }
-            if (state.memory.enabled) {
+            if (state.learning) {
+                TextButton(onClick = { vm.cancelLearning() }) { Text("やめる") }
+            } else if (state.memory.enabled) {
                 TextButton(
                     onClick = { vm.learnNow() },
                     enabled = state.current != null && !state.generating && !state.learning &&

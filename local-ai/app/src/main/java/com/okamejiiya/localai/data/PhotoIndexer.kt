@@ -155,8 +155,7 @@ class PhotoIndexer(private val context: Context, private val modelFile: () -> Fi
             val result = try {
                 run(e)
             } catch (t: Throwable) {
-                // GPU で失敗したら CPU で作り直してもう一度
-                if (backend == "CPU") throw t
+                // 失敗したら作り直してもう一度だけ試す
                 runCatching { e.close() }
                 embedder = create(Delegate.CPU)
                 run(embedder!!)
@@ -166,7 +165,8 @@ class PhotoIndexer(private val context: Context, private val modelFile: () -> Fi
 
     private fun embedderLocked(): UniversalEmbedder {
         embedder?.let { return it }
-        val e = runCatching { create(Delegate.GPU) }.getOrElse { create(Delegate.CPU) }
+        // GPU は会話用の Gemma 4 が使っているので、写真用は CPU で動かす（同時に GPU を使うと固まることがある）
+        val e = create(Delegate.CPU)
         embedder = e
         return e
     }

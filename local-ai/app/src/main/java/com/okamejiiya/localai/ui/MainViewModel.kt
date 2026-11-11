@@ -166,8 +166,10 @@ class MainViewModel(app: Application) : AndroidViewModel(app), VoiceIO.Listener 
         }
         ensureLoaded()
         refreshPhotoIndex()
-        // 起動時に、削除された写真を索引から外し、新しい写真があれば続けて登録する
+        // 起動時に、削除された写真を索引から外し、新しい写真があれば続けて登録する。
+        // 会話用モデルの読み込みが終わってから始める（読み込みと同時に重い処理をしない）
         viewModelScope.launch {
+            while (_state.value.engine is EngineState.Loading || _state.value.engine is EngineState.Idle) delay(1000)
             val removed = withContext(Dispatchers.IO) { runCatching { photoIndexer.prune() }.getOrDefault(0) }
             refreshPhotoIndex()
             if (photoIndexer.canRead() && photoIndexer.modelReady() &&
@@ -653,8 +655,16 @@ class MainViewModel(app: Application) : AndroidViewModel(app), VoiceIO.Listener 
         }
     }
 
+    private var learningJob: Job? = null
+
     private fun learnInBackground(session: ChatSession, force: Boolean = false) {
-        viewModelScope.launch { learnFrom(session, force) }
+        learningJob = viewModelScope.launch { learnFrom(session, force) }
+    }
+
+    /** 記憶の書き出しを途中でやめる（すぐに話したいとき）。 */
+    fun cancelLearning() {
+        engine.cancelOneShot()
+        learningJob?.cancel()
     }
 
     /** 今の会話から覚える（記憶ボタン）。 */
@@ -794,7 +804,11 @@ class MainViewModel(app: Application) : AndroidViewModel(app), VoiceIO.Listener 
 
     fun send(text: String, fromVoice: Boolean = false) {
         val trimmed = text.trim()
-        if (trimmed.isEmpty() || _state.value.generating || _state.value.learning) return
+        if (trimmed.isEmpty() || _state.value.generating) return
+        if (_state.value.learning) {
+            toast("会話の記憶を整理中です。終わるまで少し待つか、上の「やめる」を押してください")
+            return
+        }
         if (_state.value.engine !is EngineState.Ready || !engine.hasConversation()) {
             toast("モデルの準備ができていません")
             return

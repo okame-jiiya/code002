@@ -120,7 +120,7 @@ class LlmEngine(private val cacheDir: File) {
      * 会話とは別に 1 回だけ質問して答えを受け取る（記憶の書き出しなどに使う）。
      * 端末によっては会話を同時に 1 つしか持てないため、今の会話は閉じる。呼んだ側で会話を作り直すこと。
      */
-    suspend fun oneShot(prompt: String): String = withContext(Dispatchers.IO) {
+    suspend fun oneShot(prompt: String, timeoutMs: Long = 120_000): String = withContext(Dispatchers.IO) {
         lock.withLock {
             val e = checkNotNull(engine) { "モデルが読み込まれていません" }
             runCatching { conversation?.close() }
@@ -130,8 +130,29 @@ class LlmEngine(private val cacheDir: File) {
                     // 書き出しはぶれない方がよいので低めの温度
                     samplerConfig = SamplerConfig(topK = 20, topP = 0.9, temperature = 0.3),
                 )
-            ).use { c -> c.sendMessage(prompt).toString() }
+            ).use { c ->
+                oneShotConversation = c
+                // 長くかかりすぎたら打ち切る（その間は会話ができないため）
+                val timer = java.util.Timer(true)
+                timer.schedule(object : java.util.TimerTask() {
+                    override fun run() { runCatching { c.cancelProcess() } }
+                }, timeoutMs)
+                try {
+                    c.sendMessage(prompt).toString()
+                } finally {
+                    timer.cancel()
+                    oneShotConversation = null
+                }
+            }
         }
+    }
+
+    @Volatile
+    private var oneShotConversation: com.google.ai.edge.litertlm.Conversation? = null
+
+    /** 記憶の書き出しなど、裏で動いている 1 回だけの質問を止める。 */
+    fun cancelOneShot() {
+        runCatching { oneShotConversation?.cancelProcess() }
     }
 
     /** 利用者の発言を送り、応答を少しずつ受け取る。 */
