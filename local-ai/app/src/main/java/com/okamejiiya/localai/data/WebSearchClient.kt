@@ -153,12 +153,15 @@ class WebSearchClient {
         return WebSearchRules.pageText(readText(conn, maxBytes = 2_000_000))
     }
 
-    private fun open(url: String): HttpURLConnection =
+    /** 単純な GET（生活情報の取得用）。 */
+    fun get(url: String, userAgent: String = USER_AGENT): String = readText(open(url, userAgent))
+
+    private fun open(url: String, userAgent: String = USER_AGENT): HttpURLConnection =
         (URL(url).openConnection() as HttpURLConnection).apply {
             connectTimeout = 10_000
             readTimeout = 15_000
             instanceFollowRedirects = true
-            setRequestProperty("User-Agent", USER_AGENT)
+            setRequestProperty("User-Agent", userAgent)
             setRequestProperty("Accept-Language", "ja,en;q=0.7")
         }
 

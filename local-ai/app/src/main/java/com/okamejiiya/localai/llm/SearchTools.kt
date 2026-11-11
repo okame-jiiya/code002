@@ -143,3 +143,88 @@ class PhotoTools(
         const val LIMIT = 8
     }
 }
+
+/** AI が使える「生活情報の道具」（API キー不要）。 */
+class LifeTools(
+    private val client: com.okamejiiya.localai.data.LifeInfoClient,
+    private val onActivity: (String) -> Unit,
+) {
+    private val zone: ZoneId get() = ZoneId.systemDefault()
+
+    fun providers(): List<ToolProvider> = listOf(tool(News()), tool(Disaster()), tool(Holidays()), tool(Exchange()), tool(Wiki()))
+
+    private fun run(activity: String, block: () -> String): String {
+        onActivity(activity)
+        return runCatching(block).getOrElse { "取得できませんでした: ${it.message}。search_web で調べ直してください。" }
+    }
+
+    private inner class News : OpenApiTool {
+        override fun getToolDescriptionJsonString() = """
+            {"name":"get_news","description":"最新ニュースの見出しを取る。話題を指定するとその話題のニュース。",
+             "parameters":{"type":"object","properties":{
+               "query":{"type":"string","description":"話題（例: 円安、東京都 選挙）。主要ニュースなら空"}}}}
+        """.trimIndent()
+
+        override fun execute(paramsJsonString: String): String {
+            val q = params(paramsJsonString).str("query")
+            return run("📰 ニュースを見ています") {
+                com.okamejiiya.localai.domain.InfoRules.newsForModel(q?.let { "「$it」" } ?: "主要ニュース", client.news(q), zone)
+            }
+        }
+    }
+
+    private inner class Disaster : OpenApiTool {
+        override fun getToolDescriptionJsonString() = """
+            {"name":"get_disaster_info","description":"東京都の気象警報・注意報と、最近の地震（震度・震源・津波）を調べる。","parameters":{"type":"object","properties":{}}}
+        """.trimIndent()
+
+        override fun execute(paramsJsonString: String) = run("⚠ 警報・地震を確認しています") { client.disasterInfo() }
+    }
+
+    private inner class Holidays : OpenApiTool {
+        override fun getToolDescriptionJsonString() = """
+            {"name":"get_holidays","description":"日本の祝日・振替休日を調べる。",
+             "parameters":{"type":"object","properties":{
+               "start_date":{"type":"string","description":"調べ始める日。YYYY-MM-DD。省略すると今日"},
+               "months":{"type":"integer","description":"何か月分。1〜12。省略すると3"}}}}
+        """.trimIndent()
+
+        override fun execute(paramsJsonString: String): String {
+            val p = params(paramsJsonString)
+            val from = CalendarRules.parseDate(p.str("start_date")) ?: java.time.LocalDate.now(zone)
+            val months = (if (p.has("months")) p.optInt("months", 3) else 3).coerceIn(1, 12)
+            return run("📅 祝日を調べています") {
+                com.okamejiiya.localai.domain.InfoRules.holidaysForModel(client.holidays(), from, from.plusMonths(months.toLong()))
+            }
+        }
+    }
+
+    private inner class Exchange : OpenApiTool {
+        override fun getToolDescriptionJsonString() = """
+            {"name":"get_exchange_rate","description":"為替レートで金額を換算する（例: 100ドルは何円か）。",
+             "parameters":{"type":"object","properties":{
+               "from":{"type":"string","description":"元の通貨コード（USD, EUR, JPY など）"},
+               "to":{"type":"string","description":"換算先の通貨コード"},
+               "amount":{"type":"number","description":"金額。省略すると1"}},"required":["from","to"]}}
+        """.trimIndent()
+
+        override fun execute(paramsJsonString: String): String {
+            val p = params(paramsJsonString)
+            val amount = if (p.has("amount")) p.optDouble("amount", 1.0) else 1.0
+            return run("💱 為替を調べています") { client.exchange(p.str("from") ?: "USD", p.str("to") ?: "JPY", amount) }
+        }
+    }
+
+    private inner class Wiki : OpenApiTool {
+        override fun getToolDescriptionJsonString() = """
+            {"name":"search_wikipedia","description":"用語・人物・地名・歴史などを日本語版 Wikipedia で調べる。",
+             "parameters":{"type":"object","properties":{
+               "query":{"type":"string","description":"調べる言葉"}},"required":["query"]}}
+        """.trimIndent()
+
+        override fun execute(paramsJsonString: String): String {
+            val q = params(paramsJsonString).str("query") ?: return "query を入れてください。"
+            return run("📖 Wikipedia を見ています") { client.wikipedia(q) }
+        }
+    }
+}

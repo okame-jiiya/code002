@@ -13,8 +13,8 @@ android {
         // LiteRT-LM の GPU 実行は Android 12 以降を想定（対象は Pixel 10 Pro 以上）
         minSdk = 31
         targetSdk = 36
-        versionCode = 5
-        versionName = "0.4.1"
+        versionCode = 6
+        versionName = "0.5.0"
         ndk {
             // 対象端末は 64bit ARM のみ。APK を小さくする
             abiFilters += "arm64-v8a"

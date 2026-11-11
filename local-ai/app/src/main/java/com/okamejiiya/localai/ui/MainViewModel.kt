@@ -133,6 +133,10 @@ class MainViewModel(app: Application) : AndroidViewModel(app), VoiceIO.Listener 
         onActivity = ::showToolActivity,
     )
 
+    private val lifeTools = com.okamejiiya.localai.llm.LifeTools(
+        com.okamejiiya.localai.data.LifeInfoClient(webClient), ::showToolActivity,
+    )
+
     /** 今の応答で AI が見つけた写真。応答が終わったらメッセージに付ける。 */
     @Volatile
     private var foundPhotos: List<Long> = emptyList()
@@ -162,6 +166,18 @@ class MainViewModel(app: Application) : AndroidViewModel(app), VoiceIO.Listener 
         }
         ensureLoaded()
         refreshPhotoIndex()
+        // 起動時に、削除された写真を索引から外し、新しい写真があれば続けて登録する
+        viewModelScope.launch {
+            val removed = withContext(Dispatchers.IO) { runCatching { photoIndexer.prune() }.getOrDefault(0) }
+            refreshPhotoIndex()
+            if (photoIndexer.canRead() && photoIndexer.modelReady() &&
+                withContext(Dispatchers.IO) { runCatching { photoIndexer.pending().first }.getOrDefault(0) } > 0
+            ) {
+                startIndexing()
+            } else if (removed > 0) {
+                refreshPhotoIndex()
+            }
+        }
     }
 
     // ---------------- モデル ----------------
@@ -333,7 +349,8 @@ class MainViewModel(app: Application) : AndroidViewModel(app), VoiceIO.Listener 
             }
             if (Tool.SEARCH in t) {
                 append("\n最新の情報や、自分の知識では確かでないことは search_web で調べてから答えてください。")
-                append("天気は get_weather で調べてください。")
+                append("天気は get_weather、ニュースは get_news、警報や地震は get_disaster_info、")
+                append("祝日は get_holidays、為替は get_exchange_rate、用語の解説は search_wikipedia を優先して使ってください。")
                 append("調べた内容から具体的な答え（数値・日時・名前など）を書き、リンクを示すだけで終わらないでください。")
                 append("使った情報の出典 URL は最後に示してください。")
                 if (s.homeArea.isNotBlank()) append("利用者の地域は「${s.homeArea}」です。")
@@ -361,7 +378,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app), VoiceIO.Listener 
     private fun tools(): List<ToolProvider> = toolGroups().flatMap {
         when (it) {
             Tool.CALENDAR -> calendarTools.providers()
-            Tool.SEARCH -> searchTools.providers()
+            Tool.SEARCH -> searchTools.providers() + lifeTools.providers()
             Tool.PHOTOS -> photoTools.providers()
         }
     }

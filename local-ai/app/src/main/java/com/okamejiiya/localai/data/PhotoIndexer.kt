@@ -102,11 +102,25 @@ class PhotoIndexer(private val context: Context, private val modelFile: () -> Fi
         return added
     }
 
-    /** 言葉に近い写真を探す。query が空なら期間内の新しい順。 */
+    /** 言葉に近い写真を探す。query が空なら期間内の新しい順。削除済みの写真は索引から外してから探す。 */
     fun search(query: String?, from: Long?, to: Long?, limit: Int): List<PhotoHit> {
+        prune()
         val q = query?.trim().orEmpty()
         val vec = if (q.isEmpty()) null else embedText(q)
         return PhotoIndexRules.search(items, vec, from, to, limit)
+    }
+
+    /**
+     * 端末から消えた写真を索引から外す。
+     * @return 外した枚数
+     */
+    fun prune(): Int {
+        if (!canRead() || items.isEmpty()) return 0
+        val alive = listPhotos().mapTo(HashSet()) { it.first }
+        val kept = items.filter { it.id in alive }
+        val removed = items.size - kept.size
+        if (removed > 0) save(kept)
+        return removed
     }
 
     fun clear() {

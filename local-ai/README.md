@@ -23,10 +23,12 @@ Pixel 10 Pro 以上の Android スマホで、AI モデルを端末に保存し�
   - Brave Search API: 公式 API（`X-Subscription-Token`）。キーは設定で入力し端末内にだけ保存
   - 検索のたびに上位のページ本文も先に読んで渡し、リンクだけでなく具体的な答えを書かせる
   - 天気は `get_weather`（Open-Meteo、APIキー不要）で予報の数値を取る。地名を言わないときは設定の「天気の地域」
+  - 生活情報（APIキー不要）: `get_news`（NHK・Google ニュースの RSS）、`get_disaster_info`（気象庁の警報・注意報＋P2P地震情報）、
+    `get_holidays`（holidays-jp）、`get_exchange_rate`（Frankfurter / 欧州中央銀行）、`search_wikipedia`
   - 回答の URL はタップでブラウザが開く。外に出るのは検索語・地名と読むページの URL だけ
 - 写真検索（`search_photos`）: EmbeddingGemma 2（740M、約 485MB、MediaPipe `tasks-retrieval` の UniversalEmbedder）で
   写真のサムネイル（512px）と言葉を同じベクトル空間に置き、言葉＋撮影日の範囲で探す。索引は `filesDir/photo_index.bin`。
-  新しい写真から順に登録し、途中で止めても再開できる。見つけた写真はチャットに並べ、押すと写真アプリで開く
+  新しい写真から順に登録し、途中で止めても再開できる。起動時と検索時に削除済みの写真を索引から外し、起動時は新しい写真も自動で登録する。見つけた写真はチャットに並べ、押すと写真アプリで開く
 
 仕様書（実現性と構成、今後の段階）: https://claude.ai/artifact/Jn7r3Bg8N6j2zFWbpyBeDG
 
