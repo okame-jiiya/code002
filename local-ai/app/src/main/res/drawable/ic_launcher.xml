@@ -1,0 +1,17 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- 濃紺の丸に吹き出しと小さな星（端末の中で考えるAI）のアイコン -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="48dp"
+    android:height="48dp"
+    android:viewportWidth="48"
+    android:viewportHeight="48">
+    <path
+        android:fillColor="#1F3A5F"
+        android:pathData="M24,2A22,22 0,1 1,24 46A22,22 0,1 1,24 2Z" />
+    <path
+        android:fillColor="#FFFFFF"
+        android:pathData="M12,14L36,14Q38,14 38,16L38,29Q38,31 36,31L22,31L15,37L16,31L12,31Q10,31 10,29L10,16Q10,14 12,14Z" />
+    <path
+        android:fillColor="#F2B705"
+        android:pathData="M24,17L25.6,21.4L30,23L25.6,24.6L24,29L22.4,24.6L18,23L22.4,21.4Z" />
+</vector>
