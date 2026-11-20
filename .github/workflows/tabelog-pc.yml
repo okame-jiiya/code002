@@ -5,10 +5,6 @@ on:
     paths:
       - "tabelog-pc/**"
       - ".github/workflows/tabelog-pc.yml"
-  pull_request:
-    paths:
-      - "tabelog-pc/**"
-      - ".github/workflows/tabelog-pc.yml"
   workflow_dispatch:
 
 permissions:
@@ -31,6 +27,7 @@ jobs:
         run: ./gradlew --no-daemon testDebugUnitTest lintDebug assembleDebug
       - uses: actions/upload-artifact@v5
         with:
+          retention-days: 7
           name: TabelogPc-debug-apk
           path: tabelog-pc/app/build/outputs/apk/debug/*.apk
       # Actions のアーティファクトは GitHub ログインが必要なので、スマホから落とせる Release にも置く
@@ -47,6 +44,7 @@ jobs:
       - uses: actions/upload-artifact@v5
         if: always()
         with:
+          retention-days: 7
           name: tabelog-pc-reports
           path: |
             tabelog-pc/app/build/reports/
